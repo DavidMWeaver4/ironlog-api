@@ -1,4 +1,4 @@
-module github.com/DavidMWeaver4/Davids_Workout_App
+module github.com/DavidMWeaver4/ironlog-api
 
 go 1.25.6
 

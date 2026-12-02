@@ -1,10 +1,10 @@
 FROM golang:1.25.6 AS builder
 WORKDIR /app
 COPY . .
-RUN go build -o david-workout-app ./cmd/api/
+RUN go build -o ironlog-api ./cmd/api/
 
 FROM debian:bookworm-slim
 WORKDIR /app
-COPY --from=builder /app/david-workout-app .
+COPY --from=builder /app/ironlog-api .
 EXPOSE 8080
-CMD ["./david-workout-app"]
+CMD ["./ironlog-api"]

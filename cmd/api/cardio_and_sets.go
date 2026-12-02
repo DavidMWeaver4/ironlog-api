@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/DavidMWeaver4/Davids_Workout_App/internal/database"
+	"github.com/DavidMWeaver4/ironlog-api/internal/database"
 	"github.com/google/uuid"
 )
 

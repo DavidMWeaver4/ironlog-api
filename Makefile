@@ -1,8 +1,8 @@
 include .env
 export
-IMAGE_NAME := davids_workout_app
-CONTAINER_NAME := Davids_Workout_App_Container
-DB_CONTAINER_NAME := davids_workout_db_container
+IMAGE_NAME := ironlog-api
+CONTAINER_NAME := ironlog-api
+DB_CONTAINER_NAME := ironlog-db
 
 .PHONY: build up up-db down shell clean logs migrate-up migrate-down sqlc run test-db-reset test test-cover test-race help
 
@@ -40,15 +40,15 @@ run:
 	go run ./cmd/api/
 
 test-db-reset:
-	docker exec -i $(DB_CONTAINER_NAME) psql -U postgres -d postgres -c "DROP DATABASE IF EXISTS workout_tracker_test;"
-	docker exec -i $(DB_CONTAINER_NAME) psql -U postgres -d postgres -c "CREATE DATABASE workout_tracker_test;"
+	docker exec -i $(DB_CONTAINER_NAME) psql -U postgres -d postgres -c "DROP DATABASE IF EXISTS ironlog_test;"
+	docker exec -i $(DB_CONTAINER_NAME) psql -U postgres -d postgres -c "CREATE DATABASE ironlog_test;"
 	goose -dir internal/db/migrations postgres "$(TEST_DB_URL)" up
 
 test: test-db-reset
 	go test ./...
 
 test-cover: test-db-reset
-	go test -coverprofile=coverage.out ./...
+	go test -coverprofile=coverage.out ./cmd/... ./internal/auth/...
 	go tool cover -func=coverage.out
 
 test-race: test-db-reset

@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/DavidMWeaver4/Davids_Workout_App/internal/database"
+	"github.com/DavidMWeaver4/ironlog-api/internal/database"
 	"github.com/google/uuid"
 )
 
@@ -281,6 +281,44 @@ func TestHandlerDeleteWeightAndSet_Success(t *testing.T) {
 
 	if err == nil {
 		t.Fatal("expected weight set to be deleted")
+	}
+}
+func TestHandlerGetAllSetsFromExercise_Success(t *testing.T) {
+	x := testingWeightHandlerSetup(t)
+
+	set1 := createTestWeightSet(t, x.cfg, x.workoutExercise)
+	set2 := createTestWeightSet(t, x.cfg, x.workoutExercise)
+
+	path := "/api/v1/workout_exercises/" + x.workoutExercise.ID.String() + "/weight_sets"
+	req := testingCreateAuthenticatedJSONRequest(http.MethodGet, path, nil, x.token)
+	req.SetPathValue("id", x.workoutExercise.ID.String())
+
+	rr := testingExecuteRequest(http.HandlerFunc(x.cfg.handlerGetAllSetsFromExercise), req)
+
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected status %d, got %d: %s", http.StatusOK, rr.Code, rr.Body.String())
+	}
+
+	response := testingDecodeJSONResponse[[]weightAndSets](t, rr)
+	if len(response) != 2 {
+		t.Fatalf("expected 2 sets, got %d", len(response))
+	}
+
+	found := map[string]bool{
+		set1.ID.String(): false,
+		set2.ID.String(): false,
+	}
+	for _, item := range response {
+		if item.WorkoutExercisesID != x.workoutExercise.ID {
+			t.Errorf("expected workout exercise %v, got %v", x.workoutExercise.ID, item.WorkoutExercisesID)
+		}
+		if _, ok := found[item.ID.String()]; ok {
+			found[item.ID.String()] = true
+		}
+	}
+
+	if !found[set1.ID.String()] || !found[set2.ID.String()] {
+		t.Error("expected both created sets in response")
 	}
 }
 

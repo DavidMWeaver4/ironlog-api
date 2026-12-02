@@ -7,18 +7,18 @@ import (
 	"github.com/google/uuid"
 )
 
-type dwoClaim struct {
+type ironLogClaim struct {
 	jwt.RegisteredClaims
 }
 
 func MakeJWT(userID uuid.UUID, tokenSecret string, expiresIn time.Duration) (string, error) {
 	now := time.Now().UTC()
-	claims := dwoClaim{
+	claims := ironLogClaim{
 		RegisteredClaims: jwt.RegisteredClaims{
 			IssuedAt:  jwt.NewNumericDate(now),
 			ExpiresAt: jwt.NewNumericDate(now.Add(expiresIn)),
 			Subject:   userID.String(),
-			Issuer:    "dave-workout-app",
+			Issuer:    "ironlog-api",
 		},
 	}
 
@@ -31,7 +31,7 @@ func MakeJWT(userID uuid.UUID, tokenSecret string, expiresIn time.Duration) (str
 }
 
 func ValidateJWT(tokenString, tokenSecret string) (uuid.UUID, error) {
-	claims := &dwoClaim{}
+	claims := &ironLogClaim{}
 	token, err := jwt.ParseWithClaims(tokenString, claims, func(token *jwt.Token) (any, error) {
 		if token.Method != jwt.SigningMethodHS256 {
 			return nil, jwt.ErrTokenSignatureInvalid

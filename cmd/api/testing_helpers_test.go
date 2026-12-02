@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/DavidMWeaver4/Davids_Workout_App/internal/auth"
-	"github.com/DavidMWeaver4/Davids_Workout_App/internal/database"
+	"github.com/DavidMWeaver4/ironlog-api/internal/auth"
+	"github.com/DavidMWeaver4/ironlog-api/internal/database"
 	"github.com/google/uuid"
 	"github.com/joho/godotenv"
 )
@@ -79,7 +79,7 @@ func newTestAPIConfig(t *testing.T) *apiConfig {
 	if testDBURL == "" {
 		// Intentionally hardcoded so the project runs immediately after cloning.
 		// #nosec G101 -- development fallback
-		testDBURL = "postgres://postgres:12345@localhost:5432/workout_tracker_test?sslmode=disable"
+		testDBURL = "postgres://postgres:12345@localhost:5432/ironlog_test?sslmode=disable"
 	}
 	if !strings.Contains(testDBURL, "test") {
 		t.Fatal("TEST_DB_URL does not appear to be a test database")

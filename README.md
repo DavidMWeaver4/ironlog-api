@@ -1,5 +1,5 @@
-## David's Workout App
-![Status](https://github.com/DavidMWeaver4/Davids_Workout_App/actions/workflows/ci.yml/badge.svg)
+# IronLog API
+![Status](https://github.com/DavidMWeaver4/ironlog-api/actions/workflows/ci.yml/badge.svg)
 
 Backend REST API containing 49 endpoints, PostgreSQL persistence, JWT authentication, Dockerized development, and a growing suite of unit tests.
 
@@ -202,8 +202,8 @@ Base URL: `/api/v1`
 ### Clone the repo
 
 ```bash
-git clone https://github.com/DavidMWeaver4/Davids_Workout_App
-cd Davids_Workout_App
+git clone https://github.com/DavidMWeaver4/ironlog-api
+cd ironlog-api
 ```
 
 ### Build the compiled binary

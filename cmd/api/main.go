@@ -7,7 +7,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/DavidMWeaver4/Davids_Workout_App/internal/database"
+	"github.com/DavidMWeaver4/ironlog-api/internal/database"
 	"github.com/joho/godotenv"
 
 	_ "github.com/lib/pq"
@@ -31,13 +31,13 @@ func main() {
 	if envPlatform == "docker" {
 		// Intentionally hardcoded so the project runs immediately after cloning.
 		// #nosec G101 -- development fallback
-		dbUrl = "postgres://postgres:12345@db:5432/workout_tracker?sslmode=disable"
+		dbUrl = "postgres://postgres:12345@db:5432/ironlog?sslmode=disable"
 	} else {
 		dbUrl = os.Getenv("DB_URL")
 		if dbUrl == "" {
 			// Intentionally hardcoded so the project runs immediately after cloning.
 			// #nosec G101 -- development fallback
-			dbUrl = "postgres://postgres:12345@localhost:5432/workout_tracker?sslmode=disable"
+			dbUrl = "postgres://postgres:12345@localhost:5432/ironlog?sslmode=disable"
 		}
 	}
 	secretKey := os.Getenv("JWT_SECRET")
@@ -57,14 +57,12 @@ func main() {
 	data := database.New(db)
 
 	const port = "8080"
-	const filepathRoot = "."
 	apiCfg := apiConfig{
 		db:        data,
 		platform:  envPlatform,
 		jwtSecret: secretKey,
 	}
 	mux := http.NewServeMux()
-	mux.Handle("/app/", apiCfg.middlewareMetricsInc(http.StripPrefix("/app", http.FileServer(http.Dir(filepathRoot)))))
 	//auth handlers
 	mux.HandleFunc("POST /api/v1/register", apiCfg.handlerRegister)
 	mux.HandleFunc("POST /api/v1/login", apiCfg.handlerLogin)
@@ -102,7 +100,7 @@ func main() {
 	mux.HandleFunc("GET /api/v1/weight_sets/{id}/duration", apiCfg.handlerGetTotalDuration)
 	mux.HandleFunc("GET /api/v1/workout_exercises/{id}/weight_sets", apiCfg.handlerGetAllSetsFromExercise)
 	mux.HandleFunc("GET /api/v1/workout_exercises/{id}/volume", apiCfg.handlerGetTotalVolumeFromExerciseSets)
-	mux.HandleFunc("GET /api/v1/workout_exercises/{id}/duration", apiCfg.handlerGetTotalDurationForExercise)
+	mux.HandleFunc("GET /api/v1/workout_exercises/{id}/weight_duration", apiCfg.handlerGetTotalDurationForExercise)
 	mux.HandleFunc("GET /api/v1/workout_sessions/{id}/weight_sets", apiCfg.handlerGetAllSetsFromSession)
 	mux.HandleFunc("GET /api/v1/workout_sessions/{id}/volume", apiCfg.handlerGetTotalSessionVolume)
 
@@ -114,7 +112,7 @@ func main() {
 	mux.HandleFunc("GET /api/v1/cardio_sets/{id}/duration", apiCfg.handlerGetCardioSetDuration)
 	mux.HandleFunc("GET /api/v1/workout_exercises/{id}/cardio_sets", apiCfg.handlerGetAllCardioFromExercise)
 	mux.HandleFunc("GET /api/v1/workout_exercises/{id}/distance", apiCfg.handlerGetExerciseDistance)
-	mux.HandleFunc("GET /api/v1/workout_exercises/{id}/duration", apiCfg.handlerGetCardioExerciseDuration)
+	mux.HandleFunc("GET /api/v1/workout_exercises/{id}/cardio_duration", apiCfg.handlerGetCardioExerciseDuration)
 	mux.HandleFunc("GET /api/v1/workout_sessions/{id}/cardio_sets", apiCfg.handlerGetAllCardioSessionSets)
 	mux.HandleFunc("GET /api/v1/workout_sessions/{id}/distance", apiCfg.handlerGetAllSessionDistance)
 	mux.HandleFunc("GET /api/v1/workout_sessions/{id}/duration", apiCfg.handlerGetAllCardioSessionDuration)
@@ -134,6 +132,6 @@ func main() {
 		WriteTimeout:      10 * time.Second,
 		IdleTimeout:       30 * time.Second,
 	}
-	log.Printf("Serving files from %s on port: %s\n", filepathRoot, port)
+	log.Printf("Serving on port: %s\n", port)
 	log.Fatal(myServer.ListenAndServe())
 }
