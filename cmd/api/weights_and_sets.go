@@ -51,6 +51,7 @@ func (cfg *apiConfig) handlerCreateWeightAndSet(w http.ResponseWriter, r *http.R
 		return
 	}
 	weightSet, err := cfg.db.CreateWeightAndSet(r.Context(), database.CreateWeightAndSetParams{
+		ID:                 uuid.New(),
 		WorkoutExercisesID: params.WorkoutExercisesID,
 		Weight:             params.Weight,
 		IsKilograms:        params.IsKilogram,
@@ -219,24 +220,24 @@ func (cfg *apiConfig) handlerGetTotalVolumeFromExerciseSets(w http.ResponseWrite
 	if err != nil {
 		return
 	}
-	weightSetID, err := uuid.Parse(r.PathValue("id"))
+	workoutExerciseID, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
-		respondWithError(w, http.StatusBadRequest, "Invalid set ID", err)
+		respondWithError(w, http.StatusBadRequest, "Invalid workout exercise ID", err)
 		return
 	}
-	weightSet, err := cfg.authorizeWeightSet(r.Context(), weightSetID, userID)
+	_, err = cfg.authorizeWorkoutExercise(r.Context(), workoutExerciseID, userID)
 	if err != nil {
 		respondWithAuthError(w, err)
 		return
 	}
-	setVolume, err := cfg.db.GetTotalVolumeFromExerciseSets(r.Context(), weightSet.WorkoutExercisesID)
+	setVolume, err := cfg.db.GetTotalVolumeFromExerciseSets(r.Context(), workoutExerciseID)
 	if err != nil {
 		respondWithError(w, http.StatusInternalServerError, "Failed to get volume", err)
 		return
 	}
-
 	respondWithJSON(w, http.StatusOK, volumeResponse{Volume: setVolume})
 }
+
 func (cfg *apiConfig) handlerGetTotalDuration(w http.ResponseWriter, r *http.Request) {
 	userID, err := cfg.getUserIDFromToken(w, r)
 	if err != nil {
@@ -268,17 +269,17 @@ func (cfg *apiConfig) handlerGetTotalDurationForExercise(w http.ResponseWriter, 
 	if err != nil {
 		return
 	}
-	weightSetID, err := uuid.Parse(r.PathValue("id"))
+	workoutExerciseID, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
-		respondWithError(w, http.StatusBadRequest, "Invalid set ID", err)
+		respondWithError(w, http.StatusBadRequest, "Invalid workout exercise ID", err)
 		return
 	}
-	weightSet, err := cfg.authorizeWeightSet(r.Context(), weightSetID, userID)
+	_, err = cfg.authorizeWorkoutExercise(r.Context(), workoutExerciseID, userID)
 	if err != nil {
 		respondWithAuthError(w, err)
 		return
 	}
-	totalDuration, err := cfg.db.GetTotalDurationForExercise(r.Context(), weightSet.WorkoutExercisesID)
+	totalDuration, err := cfg.db.GetTotalDurationForExercise(r.Context(), workoutExerciseID)
 	if err != nil {
 		respondWithError(w, http.StatusInternalServerError, "Failed to get duration", err)
 		return

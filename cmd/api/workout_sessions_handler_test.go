@@ -194,7 +194,8 @@ func TestHandlerGetMyXNumberLastSessions_Success(t *testing.T) {
 	sessionToNotGet := createTestWorkoutSessionWithDate(t, x.cfg, x.user.ID, time.Now().UTC().Add(-128*time.Hour))
 	numberToGet := 3
 
-	req := testingCreateAuthenticatedJSONRequest(http.MethodGet, "/api/v1/workout_sessions/last/count/3?lastX="+strconv.Itoa(numberToGet), nil, x.token)
+	req := testingCreateAuthenticatedJSONRequest(http.MethodGet, "/api/v1/workout_sessions/last/count/"+strconv.Itoa(numberToGet), nil, x.token)
+	req.SetPathValue("lastX", strconv.Itoa(numberToGet))
 	rr := testingExecuteRequest(http.HandlerFunc(x.cfg.handlerGetMyXNumberLastSessions), req)
 
 	if rr.Code != http.StatusOK {
@@ -313,6 +314,41 @@ func TestHandlerSearchWOSByDateRange_Success(t *testing.T) {
 		}
 	}
 
+}
+func TestHandlerCreateWorkoutSession_CreatesDistinctIDs(t *testing.T) {
+	x := testingWorkoutSessionHandlerSetup(t)
+
+	create := func() workoutSessions {
+		t.Helper()
+		body := testingMarshalJSON(t, map[string]any{
+			"workout_date": time.Now().UTC(),
+			"description":  "double create",
+			"notes":        "test",
+		})
+		req := testingCreateAuthenticatedJSONRequest(http.MethodPost, "/api/v1/workout_sessions", body, x.token)
+		rr := testingExecuteRequest(http.HandlerFunc(x.cfg.handlerCreateWorkoutSession), req)
+		if rr.Code != http.StatusCreated {
+			t.Fatalf("expected 201, got %d: %s", rr.Code, rr.Body.String())
+		}
+		resp := testingDecodeJSONResponse[workoutSessions](t, rr)
+		t.Cleanup(func() {
+			_ = x.cfg.db.DeleteWorkoutSession(context.Background(), database.DeleteWorkoutSessionParams{
+				ID:     resp.ID,
+				UserID: x.user.ID,
+			})
+		})
+		return resp
+	}
+
+	first := create()
+	second := create()
+
+	if first.ID == uuid.Nil || second.ID == uuid.Nil {
+		t.Fatalf("expected non-zero IDs, got %v and %v", first.ID, second.ID)
+	}
+	if first.ID == second.ID {
+		t.Fatalf("expected distinct IDs, got %v twice", first.ID)
+	}
 }
 
 // helpers

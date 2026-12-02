@@ -30,6 +30,7 @@ func (cfg *apiConfig) handlerCreateWorkoutSession(w http.ResponseWriter, r *http
 		return
 	}
 	workoutSession, err := cfg.db.CreateWorkoutSessions(r.Context(), database.CreateWorkoutSessionsParams{
+		ID:          uuid.New(),
 		UserID:      userID,
 		WorkoutDate: params.WorkoutDate,
 		Description: sql.NullString{
@@ -187,9 +188,9 @@ func (cfg *apiConfig) handlerGetMyXNumberLastSessions(w http.ResponseWriter, r *
 	if err != nil {
 		return
 	}
-	lastXString := r.URL.Query().Get("lastX")
+	lastXString := r.PathValue("lastX")
 	if lastXString == "" {
-		respondWithError(w, http.StatusBadRequest, "Missing required query param: lastx", nil)
+		respondWithError(w, http.StatusBadRequest, "Missing required path param: lastx", nil)
 		return
 	}
 

@@ -55,6 +55,7 @@ func (cfg *apiConfig) handlerCreateWorkoutExercise(w http.ResponseWriter, r *htt
 		return
 	}
 	workExer, err := cfg.db.CreateWorkoutExercises(r.Context(), database.CreateWorkoutExercisesParams{
+		ID:               uuid.New(),
 		WorkoutSessionID: params.WorkoutSessionID,
 		ExerciseID:       exercise.ID,
 		OrderIndex:       params.OrderIndex,

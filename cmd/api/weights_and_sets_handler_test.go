@@ -98,7 +98,7 @@ func TestHandlerGetTotalDuration_Success(t *testing.T) {
 
 	set := createTestWeightSet(t, x.cfg, x.workoutExercise)
 
-	req := testingCreateAuthenticatedJSONRequest(http.MethodGet, "/api/v1/weights_and_sets/"+set.ID.String()+"/duration", nil, x.token)
+	req := testingCreateAuthenticatedJSONRequest(http.MethodGet, "/api/v1/weight_sets/"+set.ID.String()+"/duration", nil, x.token)
 	req.SetPathValue("id", set.ID.String())
 	rr := testingExecuteRequest(http.HandlerFunc(x.cfg.handlerGetTotalDuration), req)
 
@@ -138,8 +138,8 @@ func TestHandlerGetTotalVolumeFromExerciseSets_Success(t *testing.T) {
 	set1 := createTestWeightSet(t, x.cfg, x.workoutExercise)
 	set2 := createTestWeightSet(t, x.cfg, x.workoutExercise)
 
-	req := testingCreateAuthenticatedJSONRequest(http.MethodGet, "/api/v1/weights_and_sets/"+set1.ID.String()+"/volume/all", nil, x.token)
-	req.SetPathValue("id", set1.ID.String())
+	req := testingCreateAuthenticatedJSONRequest(http.MethodGet, "/api/v1/weights_and_sets/"+x.workoutExercise.ID.String()+"/volume", nil, x.token)
+	req.SetPathValue("id", x.workoutExercise.ID.String())
 	rr := testingExecuteRequest(http.HandlerFunc(x.cfg.handlerGetTotalVolumeFromExerciseSets), req)
 
 	if rr.Code != http.StatusOK {
@@ -188,8 +188,8 @@ func TestHandlerGetTotalDurationForExercise_Success(t *testing.T) {
 	set1 := createTestWeightSet(t, x.cfg, x.workoutExercise)
 	set2 := createTestWeightSet(t, x.cfg, x.workoutExercise)
 
-	req := testingCreateAuthenticatedJSONRequest(http.MethodGet, "/api/v1/weights_and_sets/"+set1.ID.String()+"/duration/all", nil, x.token)
-	req.SetPathValue("id", set1.ID.String())
+	req := testingCreateAuthenticatedJSONRequest(http.MethodGet, "/api/v1/workout_exercises/"+x.workoutExercise.ID.String()+"/weight_duration", nil, x.token)
+	req.SetPathValue("id", x.workoutExercise.ID.String())
 	rr := testingExecuteRequest(http.HandlerFunc(x.cfg.handlerGetTotalDurationForExercise), req)
 
 	if rr.Code != http.StatusOK {

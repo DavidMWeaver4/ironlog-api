@@ -73,24 +73,26 @@ func TestHandlerGetMyLastSession_NotFound(t *testing.T) {
 func TestHandlerGetMyXNumberLastSessions_Validation(t *testing.T) {
 	x := newUserHandlerFixture(t)
 
-	tests := []struct {
-		name  string
-		query string
-	}{
+	tests := []struct{ name, value string }{
 		{"missing", ""},
-		{"invalid", "?lastX=abc"},
-		{"zero", "?lastX=0"},
-		{"negative", "?lastX=-1"},
+		{"invalid", "abc"},
+		{"zero", "0"},
+		{"negative", "-1"},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			path := "/api/v1/workout_sessions/last/count" + tt.query
-			req := testingCreateAuthenticatedJSONRequest(http.MethodGet, path, nil, x.token)
+			req := testingCreateAuthenticatedJSONRequest(
+				http.MethodGet,
+				"/api/v1/workout_sessions/last/count/"+tt.value,
+				nil,
+				x.token,
+			)
+			req.SetPathValue("lastX", tt.value)
 			rr := testingExecuteRequest(http.HandlerFunc(x.cfg.handlerGetMyXNumberLastSessions), req)
 
 			if rr.Code != http.StatusBadRequest {
-				t.Fatalf("expected status %d, got %d: %s", http.StatusBadRequest, rr.Code, rr.Body.String())
+				t.Fatalf("expected 400, got %d: %s", rr.Code, rr.Body.String())
 			}
 		})
 	}
