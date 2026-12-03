@@ -70,6 +70,16 @@ func checkEmail(email string) ([]string, error) {
 	}
 	return parts, nil
 }
+func normalizeEmail(email string) (string, error) {
+	parts, err := checkEmail(email)
+	if err != nil {
+		return "", err
+	}
+	if parts[0] == "" || parts[1] == "" {
+		return "", fmt.Errorf("invalid email format: empty local or domain part")
+	}
+	return parts[0] + "@" + parts[1], nil
+}
 
 func nullStringToPtr(ns sql.NullString) *string {
 	if ns.Valid {

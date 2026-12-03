@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 )
 
@@ -78,5 +79,74 @@ func TestJWTExpired(t *testing.T) {
 
 	if err == nil {
 		t.Fatal("expected expired token error")
+	}
+}
+func signTestClaims(t *testing.T, method jwt.SigningMethod, claims jwt.Claims, secret string) string {
+	t.Helper()
+
+	token := jwt.NewWithClaims(method, claims)
+	signed, err := token.SignedString([]byte(secret))
+	if err != nil {
+		t.Fatalf("failed to sign test token: %v", err)
+	}
+	return signed
+}
+
+func TestJWTWrongIssuer(t *testing.T) {
+	secret := "testSecret"
+	claims := ironLogClaim{RegisteredClaims: jwt.RegisteredClaims{
+		IssuedAt:  jwt.NewNumericDate(time.Now()),
+		ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
+		Subject:   uuid.NewString(),
+		Issuer:    "other-service",
+	}}
+	token := signTestClaims(t, jwt.SigningMethodHS256, claims, secret)
+
+	if _, err := ValidateJWT(token, secret); err == nil {
+		t.Fatal("expected token with wrong issuer to fail validation")
+	}
+}
+
+func TestJWTMissingExpiration(t *testing.T) {
+	secret := "testSecret"
+	claims := ironLogClaim{RegisteredClaims: jwt.RegisteredClaims{
+		IssuedAt: jwt.NewNumericDate(time.Now()),
+		Subject:  uuid.NewString(),
+		Issuer:   tokenIssuer,
+	}}
+	token := signTestClaims(t, jwt.SigningMethodHS256, claims, secret)
+
+	if _, err := ValidateJWT(token, secret); err == nil {
+		t.Fatal("expected token without expiration to fail validation")
+	}
+}
+
+func TestJWTWrongSigningMethod(t *testing.T) {
+	secret := "testSecret"
+	claims := ironLogClaim{RegisteredClaims: jwt.RegisteredClaims{
+		IssuedAt:  jwt.NewNumericDate(time.Now()),
+		ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
+		Subject:   uuid.NewString(),
+		Issuer:    tokenIssuer,
+	}}
+	token := signTestClaims(t, jwt.SigningMethodHS512, claims, secret)
+
+	if _, err := ValidateJWT(token, secret); err == nil {
+		t.Fatal("expected non-HS256 token to fail validation")
+	}
+}
+
+func TestJWTInvalidSubject(t *testing.T) {
+	secret := "testSecret"
+	claims := ironLogClaim{RegisteredClaims: jwt.RegisteredClaims{
+		IssuedAt:  jwt.NewNumericDate(time.Now()),
+		ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
+		Subject:   "not-a-uuid",
+		Issuer:    tokenIssuer,
+	}}
+	token := signTestClaims(t, jwt.SigningMethodHS256, claims, secret)
+
+	if _, err := ValidateJWT(token, secret); err == nil {
+		t.Fatal("expected non-UUID subject to fail validation")
 	}
 }

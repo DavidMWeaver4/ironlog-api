@@ -25,6 +25,7 @@ func TestHandlers_RequireAuth(t *testing.T) {
 		{"changeEmail", cfg.handlerChangeEmail, http.MethodPut, "/api/v1/users/me/email"},
 		{"changePassword", cfg.handlerChangePassword, http.MethodPut, "/api/v1/users/me/password"},
 		{"deleteMe", cfg.handlerDeleteMe, http.MethodDelete, "/api/v1/users/me"},
+		{"adminUsers", cfg.handlerAdminUsers, http.MethodGet, "/api/v1/admin/users"},
 
 		// workout sessions
 		{"createWorkoutSession", cfg.handlerCreateWorkoutSession, http.MethodPost, "/api/v1/workout_sessions"},

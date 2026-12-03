@@ -8,6 +8,8 @@ func newRouter(cfg *apiConfig) http.Handler {
 	// auth handlers
 	mux.HandleFunc("POST /api/v1/register", cfg.handlerRegister)
 	mux.HandleFunc("POST /api/v1/login", cfg.handlerLogin)
+	mux.HandleFunc("POST /api/v1/refresh", cfg.handlerRefresh)
+	mux.HandleFunc("POST /api/v1/revoke", cfg.handlerRevoke)
 
 	// user handlers
 	mux.HandleFunc("GET /api/v1/users", cfg.handlerUsers)
@@ -15,6 +17,7 @@ func newRouter(cfg *apiConfig) http.Handler {
 	mux.HandleFunc("PUT /api/v1/users/me/email", cfg.handlerChangeEmail)
 	mux.HandleFunc("PUT /api/v1/users/me/password", cfg.handlerChangePassword)
 	mux.HandleFunc("DELETE /api/v1/users/me", cfg.handlerDeleteMe)
+	mux.HandleFunc("GET /api/v1/admin/users", cfg.handlerAdminUsers)
 
 	// workout_session handlers
 	mux.HandleFunc("POST /api/v1/workout_sessions", cfg.handlerCreateWorkoutSession)
@@ -68,5 +71,5 @@ func newRouter(cfg *apiConfig) http.Handler {
 	mux.HandleFunc("GET /api/v1/exercises/{id}", cfg.handlerGetExerciseFromID)
 	mux.HandleFunc("PUT /api/v1/exercises/{id}", cfg.handlerUpdateExercise)
 
-	return middlewareLogger(mux)
+	return middlewareLogger(middlewareBodyLimit(maxRequestBodyBytes, mux))
 }

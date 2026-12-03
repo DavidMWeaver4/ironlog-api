@@ -1,45 +1,76 @@
 package main
 
 import (
+	"database/sql"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"time"
 
 	"github.com/DavidMWeaver4/ironlog-api/internal/auth"
 	"github.com/DavidMWeaver4/ironlog-api/internal/database"
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 )
+
+const (
+	minPasswordLength = 8
+	maxPasswordLength = 128
+)
+
+type refreshRequest struct {
+	RefreshToken string `json:"refresh_token"`
+}
 
 func (cfg *apiConfig) handlerRegister(w http.ResponseWriter, r *http.Request) {
 	type parameters struct {
 		Password string `json:"password"`
 		Email    string `json:"email"`
 	}
+
 	decoder := json.NewDecoder(r.Body)
 	var params parameters
 	err := decoder.Decode(&params)
 	if err != nil {
-		respondWithError(w, http.StatusInternalServerError, "Error decoding JSON", err)
+		respondWithError(w, http.StatusBadRequest, "Invalid request body", err)
 		return
 	}
-	hashed_pw, err := auth.HashPassword(params.Password)
+
+	email, err := normalizeEmail(params.Email)
+	if err != nil {
+		respondWithError(w, http.StatusBadRequest, "Invalid email", err)
+		return
+	}
+
+	err = validatePassword(params.Password)
+	if err != nil {
+		respondWithError(w, http.StatusBadRequest, err.Error(), nil)
+		return
+	}
+
+	hashedPW, err := auth.HashPassword(params.Password)
 	if err != nil {
 		respondWithError(w, http.StatusInternalServerError, "Error hashing password", err)
 		return
 	}
-	dbparams := database.CreateUserParams{
+
+	use, err := cfg.db.CreateUser(r.Context(), database.CreateUserParams{
 		ID:           uuid.New(),
-		Email:        params.Email,
-		PasswordHash: hashed_pw,
+		Email:        email,
+		PasswordHash: hashedPW,
 		CreatedAt:    time.Now().UTC(),
 		UpdatedAt:    time.Now().UTC(),
-	}
-	use, err := cfg.db.CreateUser(r.Context(), dbparams)
+	})
 	if err != nil {
+		var pqErr *pq.Error
+		if errors.As(err, &pqErr) && pqErr.Code == "23505" {
+			respondWithError(w, http.StatusConflict, "Email already registered", nil)
+			return
+		}
 		respondWithError(w, http.StatusInternalServerError, "Error storing user in database", err)
 		return
 	}
-
 	respondWithJSON(w, http.StatusCreated, user{
 		UserID:    use.ID,
 		Email:     use.Email,
@@ -47,24 +78,35 @@ func (cfg *apiConfig) handlerRegister(w http.ResponseWriter, r *http.Request) {
 		UpdatedAt: use.UpdatedAt,
 	})
 }
-
 func (cfg *apiConfig) handlerLogin(w http.ResponseWriter, r *http.Request) {
 	type parameters struct {
 		Email    string `json:"email"`
 		Password string `json:"password"`
 	}
+
 	decoder := json.NewDecoder(r.Body)
 	var params parameters
-	err := decoder.Decode(&params)
-	if err != nil {
-		respondWithError(w, http.StatusInternalServerError, "Error decoding JSON", err)
+	if err := decoder.Decode(&params); err != nil {
+		respondWithError(w, http.StatusBadRequest, "Invalid request body", err)
 		return
 	}
-	use, err := cfg.db.GetUserFromEmail(r.Context(), params.Email)
+
+	email, err := normalizeEmail(params.Email)
+	if err != nil {
+		respondWithError(w, http.StatusUnauthorized, "Incorrect email or password", nil)
+		return
+	}
+
+	use, err := cfg.db.GetUserFromEmail(r.Context(), email)
+	if err == sql.ErrNoRows {
+		respondWithError(w, http.StatusUnauthorized, "Incorrect email or password", nil)
+		return
+	}
 	if err != nil {
 		respondWithError(w, http.StatusInternalServerError, "Couldn't retrieve user", err)
 		return
 	}
+
 	isValid, err := auth.CheckPasswordHash(params.Password, use.PasswordHash)
 	if err != nil {
 		respondWithError(w, http.StatusInternalServerError, "Internal Error", nil)
@@ -74,16 +116,19 @@ func (cfg *apiConfig) handlerLogin(w http.ResponseWriter, r *http.Request) {
 		respondWithError(w, http.StatusUnauthorized, "Incorrect email or password", nil)
 		return
 	}
+
 	rawToken, err := auth.MakeRefreshToken()
 	if err != nil {
-		respondWithError(w, http.StatusInternalServerError, "Couldn't create JWT", err)
+		respondWithError(w, http.StatusInternalServerError, "Couldn't create refresh token", err)
 		return
 	}
+
 	jwtString, err := auth.MakeJWT(use.ID, cfg.jwtSecret, time.Hour)
 	if err != nil {
 		respondWithError(w, http.StatusInternalServerError, "Couldn't create JWT string", err)
 		return
 	}
+
 	hashedToken := auth.HashToken(rawToken)
 	_, err = cfg.db.CreateRefreshToken(r.Context(), database.CreateRefreshTokenParams{
 		HashedToken: hashedToken,
@@ -96,6 +141,7 @@ func (cfg *apiConfig) handlerLogin(w http.ResponseWriter, r *http.Request) {
 		respondWithError(w, http.StatusInternalServerError, "Couldn't create refresh token", err)
 		return
 	}
+
 	respondWithJSON(w, http.StatusOK, user{
 		UserID:       use.ID,
 		CreatedAt:    use.CreatedAt,
@@ -104,7 +150,6 @@ func (cfg *apiConfig) handlerLogin(w http.ResponseWriter, r *http.Request) {
 		Token:        jwtString,
 		RefreshToken: rawToken,
 	})
-
 }
 
 func (cfg *apiConfig) getUserIDFromToken(w http.ResponseWriter, r *http.Request) (uuid.UUID, error) {
@@ -119,4 +164,105 @@ func (cfg *apiConfig) getUserIDFromToken(w http.ResponseWriter, r *http.Request)
 		return uuid.Nil, err
 	}
 	return userID, nil
+}
+func (cfg *apiConfig) handlerRefresh(w http.ResponseWriter, r *http.Request) {
+	var params refreshRequest
+	if err := json.NewDecoder(r.Body).Decode(&params); err != nil {
+		respondWithError(w, http.StatusBadRequest, "Invalid request body", err)
+		return
+	}
+	if params.RefreshToken == "" {
+		respondWithError(w, http.StatusBadRequest, "refresh_token is required", nil)
+		return
+	}
+
+	hashed := auth.HashToken(params.RefreshToken)
+	token, err := cfg.db.GetActiveRefreshToken(r.Context(), hashed)
+	if err == sql.ErrNoRows {
+		respondWithError(w, http.StatusUnauthorized, "Invalid refresh token", nil)
+		return
+	}
+	if err != nil {
+		respondWithError(w, http.StatusInternalServerError, "Failed to retrieve refresh token", err)
+		return
+	}
+
+	dbUser, err := cfg.db.GetUserFromID(r.Context(), token.UserID)
+	if err != nil {
+		respondWithError(w, http.StatusUnauthorized, "Invalid refresh token", nil)
+		return
+	}
+
+	newRawToken, err := auth.MakeRefreshToken()
+	if err != nil {
+		respondWithError(w, http.StatusInternalServerError, "Couldn't create refresh token", err)
+		return
+	}
+
+	rows, err := cfg.db.RevokeActiveRefreshToken(r.Context(), hashed)
+	if err != nil {
+		respondWithError(w, http.StatusInternalServerError, "Failed to rotate refresh token", err)
+		return
+	}
+	if rows == 0 {
+		respondWithError(w, http.StatusUnauthorized, "Invalid refresh token", nil)
+		return
+	}
+
+	now := time.Now().UTC()
+	_, err = cfg.db.CreateRefreshToken(r.Context(), database.CreateRefreshTokenParams{
+		HashedToken: auth.HashToken(newRawToken),
+		UserID:      dbUser.ID,
+		ExpiresAt:   now.Add(15 * 24 * time.Hour),
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	})
+	if err != nil {
+		respondWithError(w, http.StatusInternalServerError, "Couldn't create refresh token", err)
+		return
+	}
+
+	jwtString, err := auth.MakeJWT(dbUser.ID, cfg.jwtSecret, time.Hour)
+	if err != nil {
+		respondWithError(w, http.StatusInternalServerError, "Couldn't create JWT string", err)
+		return
+	}
+
+	respondWithJSON(w, http.StatusOK, user{
+		UserID:       dbUser.ID,
+		CreatedAt:    dbUser.CreatedAt,
+		UpdatedAt:    dbUser.UpdatedAt,
+		Email:        dbUser.Email,
+		Token:        jwtString,
+		RefreshToken: newRawToken,
+	})
+}
+func (cfg *apiConfig) handlerRevoke(w http.ResponseWriter, r *http.Request) {
+	var params refreshRequest
+	if err := json.NewDecoder(r.Body).Decode(&params); err != nil {
+		respondWithError(w, http.StatusBadRequest, "Invalid request body", err)
+		return
+	}
+	if params.RefreshToken == "" {
+		respondWithError(w, http.StatusBadRequest, "refresh_token is required", nil)
+		return
+	}
+
+	if err := cfg.db.RevokeRefreshToken(r.Context(), auth.HashToken(params.RefreshToken)); err != nil {
+		respondWithError(w, http.StatusInternalServerError, "Failed to revoke refresh token", err)
+		return
+	}
+	respondWithJSON(w, http.StatusOK, msgResponse{"token revoked"})
+}
+
+//helpers
+
+func validatePassword(password string) error {
+	if len(password) < minPasswordLength {
+		return fmt.Errorf("password must be at least %d characters", minPasswordLength)
+	}
+	if len(password) > maxPasswordLength {
+		return fmt.Errorf("password must be at most %d characters", maxPasswordLength)
+	}
+	return nil
 }

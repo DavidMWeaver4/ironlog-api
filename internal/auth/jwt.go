@@ -7,6 +7,8 @@ import (
 	"github.com/google/uuid"
 )
 
+const tokenIssuer = "ironlog-api"
+
 type ironLogClaim struct {
 	jwt.RegisteredClaims
 }
@@ -18,7 +20,7 @@ func MakeJWT(userID uuid.UUID, tokenSecret string, expiresIn time.Duration) (str
 			IssuedAt:  jwt.NewNumericDate(now),
 			ExpiresAt: jwt.NewNumericDate(now.Add(expiresIn)),
 			Subject:   userID.String(),
-			Issuer:    "ironlog-api",
+			Issuer:    tokenIssuer,
 		},
 	}
 
@@ -32,12 +34,13 @@ func MakeJWT(userID uuid.UUID, tokenSecret string, expiresIn time.Duration) (str
 
 func ValidateJWT(tokenString, tokenSecret string) (uuid.UUID, error) {
 	claims := &ironLogClaim{}
-	token, err := jwt.ParseWithClaims(tokenString, claims, func(token *jwt.Token) (any, error) {
-		if token.Method != jwt.SigningMethodHS256 {
-			return nil, jwt.ErrTokenSignatureInvalid
-		}
+	token, err := jwt.ParseWithClaims(tokenString, claims, func(_ *jwt.Token) (any, error) {
 		return []byte(tokenSecret), nil
-	})
+	},
+		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
+		jwt.WithIssuer(tokenIssuer),
+		jwt.WithExpirationRequired(),
+	)
 	if err != nil {
 		return uuid.Nil, err
 	}

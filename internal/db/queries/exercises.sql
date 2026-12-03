@@ -42,10 +42,6 @@ WHERE equipment = $1 AND (user_id IS NULL OR user_id = $2);
 SELECT * FROM exercises
 WHERE difficulty_level = $1 AND (user_id IS NULL OR user_id = $2);
 
--- name: DeleteExerciseByID :exec
-DELETE FROM exercises
-WHERE id = $1 AND user_id = $2;
-
 -- name: ListAvailableExercises :many
 SELECT * FROM exercises
 WHERE user_id IS NULL OR user_id = $1
@@ -62,10 +58,19 @@ SET exercise_name = $1,
 WHERE id = $6 AND user_id = $7
 RETURNING *;
 
+-- name: DeleteUnusedExerciseByID :execrows
+DELETE FROM exercises AS e
+WHERE e.id = $1
+  AND e.user_id = $2
+  AND NOT EXISTS (
+      SELECT 1
+      FROM workout_exercises AS we
+      WHERE we.exercise_id = e.id
+  );
+
 -- name: SearchExercises :many
 SELECT * FROM exercises
-WHERE (user_id IS NULL OR user_id = $1)
-AND ($2::text IS NULL OR difficulty_level = $2)
-AND ($3::text IS NULL OR equipment = $3)
-AND ($4::text[] IS NULL OR target_muscles && $4::text[])
+WHERE ($1::text = '' OR difficulty_level = $1)
+AND ($2::text = '' OR equipment = $2)
+AND ($3::text[] IS NULL OR cardinality($3::text[]) = 0 OR target_muscles && $3::text[])
 ORDER BY exercise_name;

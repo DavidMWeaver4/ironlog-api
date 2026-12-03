@@ -40,11 +40,9 @@ func main() {
 			dbUrl = "postgres://postgres:12345@localhost:5432/ironlog?sslmode=disable"
 		}
 	}
-	secretKey := os.Getenv("JWT_SECRET")
-	if secretKey == "" {
-		// Intentionally hardcoded so the project runs immediately after cloning.
-		// #nosec G101 -- development fallback
-		secretKey = "yVTDARmVD4TMfYTg1kWWtbjwxyVB8wXafOogY+IHrC0="
+	secretKey, err := resolveJWTSecret(os.Getenv("JWT_SECRET"), envPlatform)
+	if err != nil {
+		log.Fatal(err)
 	}
 
 	db, err := sql.Open("postgres", dbUrl)
@@ -57,12 +55,18 @@ func main() {
 	data := database.New(db)
 
 	const port = "8080"
-	apiCfg := apiConfig{
-		db:        data,
-		platform:  envPlatform,
-		jwtSecret: secretKey,
+
+	adminIDs, err := resolveAdminUserIDs(os.Getenv("ADMIN_USER_IDS"))
+	if err != nil {
+		log.Fatal(err)
 	}
 
+	apiCfg := apiConfig{
+		db:           data,
+		platform:     envPlatform,
+		jwtSecret:    secretKey,
+		adminUserIDs: adminIDs,
+	}
 	myServer := http.Server{
 		Addr:              ":" + port,
 		Handler:           newRouter(&apiCfg),

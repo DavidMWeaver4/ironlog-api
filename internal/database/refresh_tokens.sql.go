@@ -52,6 +52,27 @@ func (q *Queries) CreateRefreshToken(ctx context.Context, arg CreateRefreshToken
 	return i, err
 }
 
+const getActiveRefreshToken = `-- name: GetActiveRefreshToken :one
+SELECT hashed_token, user_id, expires_at, is_revoked, created_at, updated_at FROM refresh_tokens
+WHERE hashed_token = $1
+  AND is_revoked = false
+  AND expires_at > NOW()
+`
+
+func (q *Queries) GetActiveRefreshToken(ctx context.Context, hashedToken string) (RefreshToken, error) {
+	row := q.db.QueryRowContext(ctx, getActiveRefreshToken, hashedToken)
+	var i RefreshToken
+	err := row.Scan(
+		&i.HashedToken,
+		&i.UserID,
+		&i.ExpiresAt,
+		&i.IsRevoked,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getRefreshToken = `-- name: GetRefreshToken :one
 SELECT hashed_token, user_id, expires_at, is_revoked, created_at, updated_at FROM refresh_tokens
 WHERE hashed_token = $1
@@ -69,6 +90,22 @@ func (q *Queries) GetRefreshToken(ctx context.Context, hashedToken string) (Refr
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const revokeActiveRefreshToken = `-- name: RevokeActiveRefreshToken :execrows
+UPDATE refresh_tokens
+SET is_revoked = true, updated_at = NOW()
+WHERE hashed_token = $1
+  AND is_revoked = false
+  AND expires_at > NOW()
+`
+
+func (q *Queries) RevokeActiveRefreshToken(ctx context.Context, hashedToken string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, revokeActiveRefreshToken, hashedToken)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const revokeAllUserRefreshTokens = `-- name: RevokeAllUserRefreshTokens :exec

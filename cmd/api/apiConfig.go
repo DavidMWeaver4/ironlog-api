@@ -4,6 +4,7 @@ import (
 	"sync/atomic"
 
 	"github.com/DavidMWeaver4/ironlog-api/internal/database"
+	"github.com/google/uuid"
 )
 
 type apiConfig struct {
@@ -11,4 +12,5 @@ type apiConfig struct {
 	db             *database.Queries
 	platform       string
 	jwtSecret      string
+	adminUserIDs   map[uuid.UUID]struct{}
 }

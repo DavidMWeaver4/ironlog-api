@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"io"
 	"log"
 	"net/http"
 	"net/http/httptest"
@@ -64,5 +65,61 @@ func TestMiddlewareLogger(t *testing.T) {
 	expected := "GET " + url.PathEscape("/health")
 	if !strings.Contains(buf.String(), expected) {
 		t.Errorf("expected log to contain %q, got %q", expected, buf.String())
+	}
+}
+func TestMiddlewareBodyLimit_AllowsBodyAtLimit(t *testing.T) {
+	var gotLen int
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Errorf("handler failed to read body: %v", err)
+			return
+		}
+		gotLen = len(body)
+		w.WriteHeader(http.StatusOK)
+	})
+
+	body := bytes.Repeat([]byte("a"), int(maxRequestBodyBytes))
+	handler := middlewareBodyLimit(maxRequestBodyBytes, next)
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(body)))
+
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected status %d, got %d", http.StatusOK, rr.Code)
+	}
+	if gotLen != len(body) {
+		t.Errorf("expected handler to read %d bytes, got %d", len(body), gotLen)
+	}
+}
+
+func TestMiddlewareBodyLimit_RejectsBodyOverLimit(t *testing.T) {
+	called := false
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		called = true
+	})
+
+	body := bytes.Repeat([]byte("a"), int(maxRequestBodyBytes)+1)
+	handler := middlewareBodyLimit(maxRequestBodyBytes, next)
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(body)))
+
+	if rr.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("expected status %d, got %d", http.StatusRequestEntityTooLarge, rr.Code)
+	}
+	if called {
+		t.Error("expected next handler not to be called")
+	}
+}
+
+func TestRouter_RejectsOversizedBody(t *testing.T) {
+	body := bytes.Repeat([]byte("a"), int(maxRequestBodyBytes)+1)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/register", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rr := httptest.NewRecorder()
+
+	newRouter(&apiConfig{}).ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("expected status %d, got %d: %s", http.StatusRequestEntityTooLarge, rr.Code, rr.Body.String())
 	}
 }

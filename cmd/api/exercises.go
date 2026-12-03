@@ -68,17 +68,20 @@ func (cfg *apiConfig) handlerDeleteExercisesByID(w http.ResponseWriter, r *http.
 	if err != nil {
 		return
 	}
+
 	exerciseID, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
 		respondWithError(w, http.StatusBadRequest, "Invalid exercise ID", err)
 		return
 	}
+
 	authorizedExercise, err := cfg.authorizeExercise(r.Context(), exerciseID, userID)
 	if err != nil {
 		respondWithAuthError(w, err)
 		return
 	}
-	err = cfg.db.DeleteExerciseByID(r.Context(), database.DeleteExerciseByIDParams{
+
+	rows, err := cfg.db.DeleteUnusedExerciseByID(r.Context(), database.DeleteUnusedExerciseByIDParams{
 		ID:     authorizedExercise.ID,
 		UserID: authorizedExercise.UserID,
 	})
@@ -86,15 +89,24 @@ func (cfg *apiConfig) handlerDeleteExercisesByID(w http.ResponseWriter, r *http.
 		respondWithError(w, http.StatusInternalServerError, "Failed to delete exercise", err)
 		return
 	}
-	respondWithJSON(w, http.StatusOK, msgResponse{"Deleted successful"})
+	if rows == 0 {
+		respondWithError(w, http.StatusConflict, "Exercise cannot be deleted while it is in use", nil)
+		return
+	}
 
+	respondWithJSON(w, http.StatusOK, msgResponse{"Deleted successful"})
 }
 func (cfg *apiConfig) handlerGetExerciseFromID(w http.ResponseWriter, r *http.Request) {
+	if _, err := cfg.getUserIDFromToken(w, r); err != nil {
+		return
+	}
+
 	exerciseID, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
 		respondWithError(w, http.StatusBadRequest, "Invalid exercise ID", err)
 		return
 	}
+
 	exercise, err := cfg.db.GetExerciseFromID(r.Context(), exerciseID)
 	if err == sql.ErrNoRows {
 		respondWithError(w, http.StatusNotFound, "Exercise not found", nil)
@@ -104,17 +116,14 @@ func (cfg *apiConfig) handlerGetExerciseFromID(w http.ResponseWriter, r *http.Re
 		respondWithError(w, http.StatusInternalServerError, "Failed to get exercise", err)
 		return
 	}
+
 	respondWithJSON(w, http.StatusOK, dbExerciseLibraryToResponse(exercise))
 }
 func (cfg *apiConfig) handlerSearchExercises(w http.ResponseWriter, r *http.Request) {
-	userID, err := cfg.getUserIDFromToken(w, r)
-	if err != nil {
+	if _, err := cfg.getUserIDFromToken(w, r); err != nil {
 		return
 	}
-	nullUserID := uuid.NullUUID{
-		UUID:  userID,
-		Valid: true,
-	}
+
 	muscle := r.URL.Query().Get("muscle")
 	equipment := r.URL.Query().Get("equipment")
 	difficulty := r.URL.Query().Get("difficulty")
@@ -125,10 +134,9 @@ func (cfg *apiConfig) handlerSearchExercises(w http.ResponseWriter, r *http.Requ
 	}
 
 	exercises, err := cfg.db.SearchExercises(r.Context(), database.SearchExercisesParams{
-		UserID:  nullUserID,
-		Column2: difficulty,
-		Column3: equipment,
-		Column4: muscleParam,
+		Column1: difficulty,
+		Column2: equipment,
+		Column3: muscleParam,
 	})
 	if err != nil {
 		respondWithError(w, http.StatusInternalServerError, "Failed to retrieve exercises", err)

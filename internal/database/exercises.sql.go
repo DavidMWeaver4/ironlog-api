@@ -69,19 +69,28 @@ func (q *Queries) CreateExercises(ctx context.Context, arg CreateExercisesParams
 	return i, err
 }
 
-const deleteExerciseByID = `-- name: DeleteExerciseByID :exec
-DELETE FROM exercises
-WHERE id = $1 AND user_id = $2
+const deleteUnusedExerciseByID = `-- name: DeleteUnusedExerciseByID :execrows
+DELETE FROM exercises AS e
+WHERE e.id = $1
+  AND e.user_id = $2
+  AND NOT EXISTS (
+      SELECT 1
+      FROM workout_exercises AS we
+      WHERE we.exercise_id = e.id
+  )
 `
 
-type DeleteExerciseByIDParams struct {
+type DeleteUnusedExerciseByIDParams struct {
 	ID     uuid.UUID
 	UserID uuid.NullUUID
 }
 
-func (q *Queries) DeleteExerciseByID(ctx context.Context, arg DeleteExerciseByIDParams) error {
-	_, err := q.db.ExecContext(ctx, deleteExerciseByID, arg.ID, arg.UserID)
-	return err
+func (q *Queries) DeleteUnusedExerciseByID(ctx context.Context, arg DeleteUnusedExerciseByIDParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteUnusedExerciseByID, arg.ID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const getExerciseFromID = `-- name: GetExerciseFromID :one
@@ -380,27 +389,20 @@ func (q *Queries) ListAvailableExercises(ctx context.Context, userID uuid.NullUU
 
 const searchExercises = `-- name: SearchExercises :many
 SELECT id, user_id, exercise_name, target_muscles, equipment, difficulty_level, created_at, updated_at, description FROM exercises
-WHERE (user_id IS NULL OR user_id = $1)
-AND ($2::text IS NULL OR difficulty_level = $2)
-AND ($3::text IS NULL OR equipment = $3)
-AND ($4::text[] IS NULL OR target_muscles && $4::text[])
+WHERE ($1::text = '' OR difficulty_level = $1)
+AND ($2::text = '' OR equipment = $2)
+AND ($3::text[] IS NULL OR cardinality($3::text[]) = 0 OR target_muscles && $3::text[])
 ORDER BY exercise_name
 `
 
 type SearchExercisesParams struct {
-	UserID  uuid.NullUUID
+	Column1 string
 	Column2 string
-	Column3 string
-	Column4 []string
+	Column3 []string
 }
 
 func (q *Queries) SearchExercises(ctx context.Context, arg SearchExercisesParams) ([]Exercise, error) {
-	rows, err := q.db.QueryContext(ctx, searchExercises,
-		arg.UserID,
-		arg.Column2,
-		arg.Column3,
-		pq.Array(arg.Column4),
-	)
+	rows, err := q.db.QueryContext(ctx, searchExercises, arg.Column1, arg.Column2, pq.Array(arg.Column3))
 	if err != nil {
 		return nil, err
 	}

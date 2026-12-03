@@ -100,3 +100,7 @@ func (cfg *apiConfig) authorizeExercise(ctx context.Context, exerciseID uuid.UUI
 	}
 	return exercise, nil
 }
+func (cfg *apiConfig) isAdmin(userID uuid.UUID) bool {
+	_, ok := cfg.adminUserIDs[userID]
+	return ok
+}

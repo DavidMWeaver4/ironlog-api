@@ -1,33 +1,43 @@
 package main
 
 import (
+	"database/sql"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
+	"strconv"
 
 	"github.com/DavidMWeaver4/ironlog-api/internal/auth"
 	"github.com/DavidMWeaver4/ironlog-api/internal/database"
 	"github.com/google/uuid"
+	"github.com/lib/pq"
+)
+
+const (
+	defaultUsersLimit = 50
+	maxUsersLimit     = 200
 )
 
 func (cfg *apiConfig) handlerUsers(w http.ResponseWriter, r *http.Request) {
-	idString := r.URL.Query().Get("userId")
-	var userID uuid.UUID
+	userID, err := cfg.getUserIDFromToken(w, r)
+	if err != nil {
+		return
+	}
 
-	if idString == "" {
-		var err error
-		userID, err = cfg.getUserIDFromToken(w, r)
-		if err != nil {
-			return
-		}
-	} else {
-		var err error
+	if idString := r.URL.Query().Get("userId"); idString != "" {
 		userID, err = uuid.Parse(idString)
 		if err != nil {
 			respondWithError(w, http.StatusBadRequest, "Invalid user_id", err)
 			return
 		}
 	}
+
 	user, err := cfg.db.GetUserFromID(r.Context(), userID)
+	if err == sql.ErrNoRows {
+		respondWithError(w, http.StatusNotFound, "User not found", nil)
+		return
+	}
 	if err != nil {
 		respondWithError(w, http.StatusInternalServerError, "Failed to retrieve user", err)
 		return
@@ -57,37 +67,44 @@ func (cfg *apiConfig) handlerGetMe(w http.ResponseWriter, r *http.Request) {
 		UpdatedAt: user.UpdatedAt,
 	})
 }
-
 func (cfg *apiConfig) handlerChangeEmail(w http.ResponseWriter, r *http.Request) {
-
 	userID, err := cfg.getUserIDFromToken(w, r)
 	if err != nil {
 		return
 	}
+
 	type parameters struct {
 		Email string `json:"email"`
 	}
 	var params parameters
-	err = json.NewDecoder(r.Body).Decode(&params)
-	if err != nil {
+	if err := json.NewDecoder(r.Body).Decode(&params); err != nil {
 		respondWithError(w, http.StatusBadRequest, "Invalid request body", err)
 		return
 	}
-	_, err = checkEmail(params.Email)
+
+	email, err := normalizeEmail(params.Email)
 	if err != nil {
 		respondWithError(w, http.StatusBadRequest, "Invalid email", err)
 		return
 	}
+
 	err = cfg.db.UpdateUserEmail(r.Context(), database.UpdateUserEmailParams{
-		Email: params.Email,
+		Email: email,
 		ID:    userID,
 	})
 	if err != nil {
-		respondWithError(w, http.StatusBadRequest, "Bad Request", err)
+		var pqErr *pq.Error
+		if errors.As(err, &pqErr) && pqErr.Code == "23505" {
+			respondWithError(w, http.StatusConflict, "Email already registered", nil)
+			return
+		}
+		respondWithError(w, http.StatusInternalServerError, "Failed to update email", err)
 		return
 	}
+
 	respondWithJSON(w, http.StatusOK, msgResponse{"email updated"})
 }
+
 func (cfg *apiConfig) handlerChangePassword(w http.ResponseWriter, r *http.Request) {
 	userID, err := cfg.getUserIDFromToken(w, r)
 	if err != nil {
@@ -108,6 +125,12 @@ func (cfg *apiConfig) handlerChangePassword(w http.ResponseWriter, r *http.Reque
 		respondWithError(w, http.StatusInternalServerError, "Failed to hash new password", nil)
 		return
 	}
+
+	if err := cfg.db.RevokeAllUserRefreshTokens(r.Context(), userID); err != nil {
+		respondWithError(w, http.StatusInternalServerError, "Failed to revoke refresh tokens", err)
+		return
+	}
+
 	err = cfg.db.UpdateUserPassword(r.Context(), database.UpdateUserPasswordParams{
 		PasswordHash: hashed,
 		ID:           userID,
@@ -154,4 +177,61 @@ func (cfg *apiConfig) handlerDeleteMe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	respondWithJSON(w, http.StatusOK, msgResponse{"user deleted"})
+}
+func (cfg *apiConfig) handlerAdminUsers(w http.ResponseWriter, r *http.Request) {
+	userID, err := cfg.getUserIDFromToken(w, r)
+	if err != nil {
+		return
+	}
+	if !cfg.isAdmin(userID) {
+		respondWithError(w, http.StatusForbidden, "Access denied", nil)
+		return
+	}
+
+	limit, offset, err := parsePagination(r)
+	if err != nil {
+		respondWithError(w, http.StatusBadRequest, err.Error(), nil)
+		return
+	}
+
+	users, err := cfg.db.ListUsers(r.Context(), database.ListUsersParams{
+		Limit:  int32(limit),
+		Offset: int32(offset),
+	})
+	if err != nil {
+		respondWithError(w, http.StatusInternalServerError, "Failed to retrieve users", err)
+		return
+	}
+
+	response := make([]userResponse, 0, len(users))
+	for _, u := range users {
+		response = append(response, userResponse{
+			UserID:    u.ID,
+			Email:     u.Email, // admin sees full emails
+			CreatedAt: u.CreatedAt,
+			UpdatedAt: u.UpdatedAt,
+		})
+	}
+	respondWithJSON(w, http.StatusOK, response)
+}
+
+func parsePagination(r *http.Request) (int, int, error) {
+	limit := defaultUsersLimit
+	offset := 0
+
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		v, err := strconv.Atoi(raw)
+		if err != nil || v <= 0 || v > maxUsersLimit {
+			return 0, 0, fmt.Errorf("limit must be between 1 and %d", maxUsersLimit)
+		}
+		limit = v
+	}
+	if raw := r.URL.Query().Get("offset"); raw != "" {
+		v, err := strconv.Atoi(raw)
+		if err != nil || v < 0 {
+			return 0, 0, fmt.Errorf("offset must be zero or greater")
+		}
+		offset = v
+	}
+	return limit, offset, nil
 }

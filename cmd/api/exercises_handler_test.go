@@ -49,14 +49,13 @@ func TestHandlerCreateExercise_Success(t *testing.T) {
 
 	dbExercise, err := x.cfg.db.GetExerciseFromID(context.Background(), response.ID)
 	t.Cleanup(func() {
-		x.cfg.db.DeleteExerciseByID(context.Background(), database.DeleteExerciseByIDParams{
+		x.cfg.db.DeleteUnusedExerciseByID(context.Background(), database.DeleteUnusedExerciseByIDParams{
 			ID: response.ID,
 			UserID: uuid.NullUUID{
 				UUID:  x.user.ID,
 				Valid: true,
 			},
-		},
-		)
+		})
 	})
 	if err != nil {
 		t.Fatalf("GetExerciseFromID failed: %v", err)

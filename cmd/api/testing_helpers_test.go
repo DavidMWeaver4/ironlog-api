@@ -66,6 +66,44 @@ func testingCreateAuthenticatedJSONRequest(method string, path string, body []by
 
 	return req
 }
+func createTestRefreshToken(t *testing.T, cfg *apiConfig, userID uuid.UUID) string {
+	t.Helper()
+	raw, err := auth.MakeRefreshToken()
+	if err != nil {
+		t.Fatalf("failed to make refresh token: %v", err)
+	}
+	now := time.Now().UTC()
+	_, err = cfg.db.CreateRefreshToken(context.Background(), database.CreateRefreshTokenParams{
+		HashedToken: auth.HashToken(raw),
+		UserID:      userID,
+		ExpiresAt:   now.Add(24 * time.Hour),
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	})
+	if err != nil {
+		t.Fatalf("failed to store refresh token: %v", err)
+	}
+	return raw
+}
+func createTestExpiredRefreshToken(t *testing.T, cfg *apiConfig, userID uuid.UUID) string {
+	t.Helper()
+	raw, err := auth.MakeRefreshToken()
+	if err != nil {
+		t.Fatalf("failed to make refresh token: %v", err)
+	}
+	now := time.Now().UTC()
+	_, err = cfg.db.CreateRefreshToken(context.Background(), database.CreateRefreshTokenParams{
+		HashedToken: auth.HashToken(raw),
+		UserID:      userID,
+		ExpiresAt:   now.Add(-time.Hour),
+		CreatedAt:   now.Add(-2 * time.Hour),
+		UpdatedAt:   now.Add(-2 * time.Hour),
+	})
+	if err != nil {
+		t.Fatalf("failed to store refresh token: %v", err)
+	}
+	return raw
+}
 
 // auth and setup handlers
 func newTestAPIConfig(t *testing.T) *apiConfig {
@@ -97,8 +135,9 @@ func newTestAPIConfig(t *testing.T) *apiConfig {
 		}
 	})
 	return &apiConfig{
-		db:        database.New(db),
-		jwtSecret: "test-secret",
+		db:           database.New(db),
+		jwtSecret:    "test-secret",
+		adminUserIDs: map[uuid.UUID]struct{}{},
 	}
 }
 
@@ -309,7 +348,7 @@ func createTestExercise(t *testing.T, cfg *apiConfig, userID uuid.UUID) database
 	}
 
 	t.Cleanup(func() {
-		err := cfg.db.DeleteExerciseByID(context.Background(), database.DeleteExerciseByIDParams{
+		_, err := cfg.db.DeleteUnusedExerciseByID(context.Background(), database.DeleteUnusedExerciseByIDParams{
 			ID:     exercise.ID,
 			UserID: exercise.UserID,
 		})
@@ -351,7 +390,7 @@ func createTestExerciseForMiddleWhitespaceTest(t *testing.T, cfg *apiConfig, use
 	}
 
 	t.Cleanup(func() {
-		err := cfg.db.DeleteExerciseByID(context.Background(), database.DeleteExerciseByIDParams{
+		_, err := cfg.db.DeleteUnusedExerciseByID(context.Background(), database.DeleteUnusedExerciseByIDParams{
 			ID:     exercise.ID,
 			UserID: exercise.UserID,
 		})

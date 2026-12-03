@@ -22,3 +22,16 @@ WHERE hashed_token = $1;
 UPDATE refresh_tokens
 SET is_revoked = true, updated_at = NOW()
 WHERE user_id = $1;
+
+-- name: GetActiveRefreshToken :one
+SELECT * FROM refresh_tokens
+WHERE hashed_token = $1
+  AND is_revoked = false
+  AND expires_at > NOW();
+
+-- name: RevokeActiveRefreshToken :execrows
+UPDATE refresh_tokens
+SET is_revoked = true, updated_at = NOW()
+WHERE hashed_token = $1
+  AND is_revoked = false
+  AND expires_at > NOW();
