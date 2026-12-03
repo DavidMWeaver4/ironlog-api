@@ -40,4 +40,4 @@ WHERE id = $2;
 -- name: ListUsers :many
 SELECT * FROM users
 ORDER BY created_at, id
-LIMIT $1 OFFSET $2;
+LIMIT sqlc.arg('limit')::bigint OFFSET sqlc.arg('offset')::bigint;

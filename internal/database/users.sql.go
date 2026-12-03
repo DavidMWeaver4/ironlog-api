@@ -138,16 +138,16 @@ func (q *Queries) GetUsersEmails(ctx context.Context) ([]string, error) {
 const listUsers = `-- name: ListUsers :many
 SELECT id, email, password_hash, created_at, updated_at FROM users
 ORDER BY created_at, id
-LIMIT $1 OFFSET $2
+LIMIT $2::bigint OFFSET $1::bigint
 `
 
 type ListUsersParams struct {
-	Limit  int32
-	Offset int32
+	Offset int64
+	Limit  int64
 }
 
 func (q *Queries) ListUsers(ctx context.Context, arg ListUsersParams) ([]User, error) {
-	rows, err := q.db.QueryContext(ctx, listUsers, arg.Limit, arg.Offset)
+	rows, err := q.db.QueryContext(ctx, listUsers, arg.Offset, arg.Limit)
 	if err != nil {
 		return nil, err
 	}

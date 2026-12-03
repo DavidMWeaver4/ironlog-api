@@ -195,8 +195,8 @@ func (cfg *apiConfig) handlerAdminUsers(w http.ResponseWriter, r *http.Request) 
 	}
 
 	users, err := cfg.db.ListUsers(r.Context(), database.ListUsersParams{
-		Limit:  int32(limit),
-		Offset: int32(offset),
+		Limit:  limit,
+		Offset: offset,
 	})
 	if err != nil {
 		respondWithError(w, http.StatusInternalServerError, "Failed to retrieve users", err)
@@ -207,7 +207,7 @@ func (cfg *apiConfig) handlerAdminUsers(w http.ResponseWriter, r *http.Request) 
 	for _, u := range users {
 		response = append(response, userResponse{
 			UserID:    u.ID,
-			Email:     u.Email, // admin sees full emails
+			Email:     u.Email,
 			CreatedAt: u.CreatedAt,
 			UpdatedAt: u.UpdatedAt,
 		})
@@ -215,19 +215,19 @@ func (cfg *apiConfig) handlerAdminUsers(w http.ResponseWriter, r *http.Request) 
 	respondWithJSON(w, http.StatusOK, response)
 }
 
-func parsePagination(r *http.Request) (int, int, error) {
-	limit := defaultUsersLimit
-	offset := 0
+func parsePagination(r *http.Request) (int64, int64, error) {
+	limit := int64(defaultUsersLimit)
+	offset := int64(0)
 
 	if raw := r.URL.Query().Get("limit"); raw != "" {
-		v, err := strconv.Atoi(raw)
+		v, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil || v <= 0 || v > maxUsersLimit {
 			return 0, 0, fmt.Errorf("limit must be between 1 and %d", maxUsersLimit)
 		}
 		limit = v
 	}
 	if raw := r.URL.Query().Get("offset"); raw != "" {
-		v, err := strconv.Atoi(raw)
+		v, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil || v < 0 {
 			return 0, 0, fmt.Errorf("offset must be zero or greater")
 		}

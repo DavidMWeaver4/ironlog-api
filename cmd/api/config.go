@@ -8,7 +8,8 @@ import (
 )
 
 const (
-	devJWTSecret       = "yVTDARmVD4TMfYTg1kWWtbjwxyVB8wXafOogY+IHrC0="
+	devJWTSecret = "yVTDARmVD4TMfYTg1kWWtbjwxyVB8wXafOogY+IHrC0" // #nosec G101 -- development-only fallback
+
 	minJWTSecretLength = 32
 )
 
