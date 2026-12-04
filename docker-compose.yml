@@ -1,21 +1,41 @@
-#In the real world this file would be in a .gitignore to keep the password private
+# In the real world this file would be in a .gitignore to keep the password private.
 services:
   db:
-    image: postgres:15
+    image: postgres:17
     container_name: ironlog-db
     environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: 12345
-      POSTGRES_DB: ironlog
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-12345}
+      POSTGRES_DB: ${POSTGRES_DB:-ironlog}
     ports:
       - "5432:5432"
     volumes:
       - mydata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d ironlog"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-ironlog}"]
       interval: 5s
       timeout: 5s
-      retries: 3
+      retries: 5
+
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ironlog-migrate
+    entrypoint: ["/app/goose"]
+    command:
+      - "-dir"
+      - "/app/migrations"
+      - "postgres"
+      - "postgres://postgres:${POSTGRES_PASSWORD:-12345}@db:5432/${POSTGRES_DB:-ironlog}?sslmode=disable"
+      - "up"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+    restart: "no"
+
   api:
     build:
       context: .
@@ -24,10 +44,16 @@ services:
     ports:
       - "8080:8080"
     environment:
-      - PLATFORM=docker
+      PLATFORM: docker
+      DB_URL: postgres://postgres:${POSTGRES_PASSWORD:-12345}@db:5432/${POSTGRES_DB:-ironlog}?sslmode=disable
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      ADMIN_USER_IDS: ${ADMIN_USER_IDS:-}
     depends_on:
       db:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
 
 volumes:
   mydata:

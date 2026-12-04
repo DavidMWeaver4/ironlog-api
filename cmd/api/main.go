@@ -27,19 +27,17 @@ func main() {
 	if envPlatform == "" {
 		envPlatform = "dev"
 	}
-	var dbUrl string
-	if envPlatform == "docker" {
-		// Intentionally hardcoded so the project runs immediately after cloning.
-		// #nosec G101 -- development fallback
-		dbUrl = "postgres://postgres:12345@db:5432/ironlog?sslmode=disable"
-	} else {
-		dbUrl = os.Getenv("DB_URL")
-		if dbUrl == "" {
-			// Intentionally hardcoded so the project runs immediately after cloning.
-			// #nosec G101 -- development fallback
-			dbUrl = "postgres://postgres:12345@localhost:5432/ironlog?sslmode=disable"
+
+	dbUrl := os.Getenv("DB_URL")
+	if dbUrl == "" {
+		if envPlatform == "docker" {
+			log.Fatal("DB_URL must be set when PLATFORM=docker")
 		}
+		// Intentionally hardcoded so local development works after cloning.
+		// #nosec G101 -- development fallback
+		dbUrl = "postgres://postgres:12345@localhost:5432/ironlog?sslmode=disable"
 	}
+
 	secretKey, err := resolveJWTSecret(os.Getenv("JWT_SECRET"), envPlatform)
 	if err != nil {
 		log.Fatal(err)

@@ -52,14 +52,17 @@ To run this application you need:
 
 > Using Docker
 1. Clone the repo
-2. Run:
-  ```bash
-  make up
-  ```
-3. To shut down:
-  ```bash
-  make down
-  ```
+2. Copy the environment template and set a secret:
+   ```bash
+   cp .env.example .env
+   # edit .env and set JWT_SECRET to a random 32+ character value
+3. Build, migrate, and start:
+make up
+Compose waits for Postgres, runs Goose migrations, then starts the API.
+4. Verify:
+curl http://localhost:8080/healthz
+5. Shut down:
+make down
 
 > Local Dev mode
 1. Requires:

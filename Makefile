@@ -1,4 +1,4 @@
-include .env
+-include .env
 export
 IMAGE_NAME := ironlog-api
 CONTAINER_NAME := ironlog-api

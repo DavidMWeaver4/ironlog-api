@@ -5,6 +5,9 @@ import "net/http"
 func newRouter(cfg *apiConfig) http.Handler {
 	mux := http.NewServeMux()
 
+	// health
+	mux.HandleFunc("GET /healthz", cfg.handlerHealth)
+
 	// auth handlers
 	mux.HandleFunc("POST /api/v1/register", cfg.handlerRegister)
 	mux.HandleFunc("POST /api/v1/login", cfg.handlerLogin)
