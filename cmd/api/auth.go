@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"time"
 
@@ -115,6 +116,9 @@ func (cfg *apiConfig) handlerLogin(w http.ResponseWriter, r *http.Request) {
 	if !isValid {
 		respondWithError(w, http.StatusUnauthorized, "Incorrect email or password", nil)
 		return
+	}
+	if _, err := cfg.db.DeleteExpiredRefreshTokens(r.Context()); err != nil {
+		log.Printf("failed to delete expired refresh tokens: %v", err)
 	}
 
 	rawToken, err := auth.MakeRefreshToken()

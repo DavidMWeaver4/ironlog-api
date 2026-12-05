@@ -221,6 +221,7 @@ make build
 make test
 ```
 
-### Submit a pull request
 
-If you'd like to contribute, please fork the repository and open a pull request.
+## Copyright
+
+Copyright (c) 2026 David Weaver. All rights reserved.

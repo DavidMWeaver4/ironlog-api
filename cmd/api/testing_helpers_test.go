@@ -136,6 +136,7 @@ func newTestAPIConfig(t *testing.T) *apiConfig {
 	})
 	return &apiConfig{
 		db:           database.New(db),
+		dbConn:       db,
 		jwtSecret:    "test-secret",
 		adminUserIDs: map[uuid.UUID]struct{}{},
 	}

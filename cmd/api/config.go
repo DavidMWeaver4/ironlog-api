@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/google/uuid"
@@ -40,4 +41,17 @@ func resolveAdminUserIDs(raw string) (map[uuid.UUID]struct{}, error) {
 		ids[id] = struct{}{}
 	}
 	return ids, nil
+}
+
+func resolveTrustProxy(raw string) (bool, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return false, nil
+	}
+
+	trust, err := strconv.ParseBool(raw)
+	if err != nil {
+		return false, fmt.Errorf("invalid TRUST_PROXY %q: %w", raw, err)
+	}
+	return trust, nil
 }

@@ -20,20 +20,26 @@ const (
 )
 
 func (cfg *apiConfig) handlerUsers(w http.ResponseWriter, r *http.Request) {
-	userID, err := cfg.getUserIDFromToken(w, r)
+	callerID, err := cfg.getUserIDFromToken(w, r)
 	if err != nil {
 		return
 	}
 
+	if !cfg.isAdmin(callerID) {
+		respondWithError(w, http.StatusForbidden, "Access denied", nil)
+		return
+	}
+
+	requestedID := callerID
 	if idString := r.URL.Query().Get("userId"); idString != "" {
-		userID, err = uuid.Parse(idString)
+		requestedID, err = uuid.Parse(idString)
 		if err != nil {
 			respondWithError(w, http.StatusBadRequest, "Invalid user_id", err)
 			return
 		}
 	}
 
-	user, err := cfg.db.GetUserFromID(r.Context(), userID)
+	user, err := cfg.db.GetUserFromID(r.Context(), requestedID)
 	if err == sql.ErrNoRows {
 		respondWithError(w, http.StatusNotFound, "User not found", nil)
 		return

@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -455,5 +457,26 @@ func TestHandlerRevoke_MissingToken(t *testing.T) {
 
 	if rr.Code != http.StatusBadRequest {
 		t.Fatalf("expected status %d, got %d: %s", http.StatusBadRequest, rr.Code, rr.Body.String())
+	}
+}
+func TestHandlerLogin_CleansUpExpiredRefreshTokens(t *testing.T) {
+	cfg := newTestAPIConfig(t)
+	testUser := createTestUser(t, cfg)
+	expiredRaw := createTestExpiredRefreshToken(t, cfg, testUser.ID)
+
+	body := testingMarshalJSON(t, map[string]string{
+		"email":    testUser.Email,
+		"password": "testpassword123",
+	})
+	req := testingCreateAuthenticatedJSONRequest(http.MethodPost, "/api/v1/login", body, "")
+	rr := testingExecuteRequest(http.HandlerFunc(cfg.handlerLogin), req)
+
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected status %d, got %d: %s", http.StatusOK, rr.Code, rr.Body.String())
+	}
+
+	_, err := cfg.db.GetRefreshToken(context.Background(), auth.HashToken(expiredRaw))
+	if !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("expected expired refresh token to be deleted, got err=%v", err)
 	}
 }

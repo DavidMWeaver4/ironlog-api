@@ -35,3 +35,7 @@ SET is_revoked = true, updated_at = NOW()
 WHERE hashed_token = $1
   AND is_revoked = false
   AND expires_at > NOW();
+
+-- name: DeleteExpiredRefreshTokens :execrows
+DELETE FROM refresh_tokens
+WHERE expires_at <= NOW();

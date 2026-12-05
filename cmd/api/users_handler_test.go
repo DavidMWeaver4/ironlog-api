@@ -31,6 +31,7 @@ func newUserHandlerFixture(t *testing.T) userHandlerFixture {
 
 func TestHandlerUsers_ByToken_Success(t *testing.T) {
 	x := newUserHandlerFixture(t)
+	x.cfg.adminUserIDs[x.user.ID] = struct{}{}
 
 	req := testingCreateAuthenticatedJSONRequest(http.MethodGet, "/api/v1/users", nil, x.token)
 	rr := testingExecuteRequest(http.HandlerFunc(x.cfg.handlerUsers), req)
@@ -53,6 +54,7 @@ func TestHandlerUsers_ByToken_Success(t *testing.T) {
 
 func TestHandlerUsers_ByQueryID_Success(t *testing.T) {
 	x := newUserHandlerFixture(t)
+	x.cfg.adminUserIDs[x.user.ID] = struct{}{}
 
 	path := "/api/v1/users?userId=" + x.user.ID.String()
 	req := testingCreateAuthenticatedJSONRequest(http.MethodGet, path, nil, x.token)
@@ -70,6 +72,7 @@ func TestHandlerUsers_ByQueryID_Success(t *testing.T) {
 
 func TestHandlerUsers_InvalidQueryID(t *testing.T) {
 	x := newUserHandlerFixture(t)
+	x.cfg.adminUserIDs[x.user.ID] = struct{}{}
 
 	req := testingCreateAuthenticatedJSONRequest(http.MethodGet, "/api/v1/users?userId=not-a-uuid", nil, x.token)
 	rr := testingExecuteRequest(http.HandlerFunc(x.cfg.handlerUsers), req)
@@ -81,6 +84,7 @@ func TestHandlerUsers_InvalidQueryID(t *testing.T) {
 
 func TestHandlerUsers_NotFound(t *testing.T) {
 	x := newUserHandlerFixture(t)
+	x.cfg.adminUserIDs[x.user.ID] = struct{}{}
 
 	path := "/api/v1/users?userId=" + uuid.NewString()
 	req := testingCreateAuthenticatedJSONRequest(http.MethodGet, path, nil, x.token)
@@ -90,7 +94,18 @@ func TestHandlerUsers_NotFound(t *testing.T) {
 		t.Fatalf("expected status %d, got %d: %s", http.StatusNotFound, rr.Code, rr.Body.String())
 	}
 }
+func TestHandlerUsers_ForbiddenForNonAdmin(t *testing.T) {
+	x := newUserHandlerFixture(t)
+	other := createTestUser(t, x.cfg)
 
+	path := "/api/v1/users?userId=" + other.ID.String()
+	req := testingCreateAuthenticatedJSONRequest(http.MethodGet, path, nil, x.token)
+	rr := testingExecuteRequest(http.HandlerFunc(x.cfg.handlerUsers), req)
+
+	if rr.Code != http.StatusForbidden {
+		t.Fatalf("expected status %d, got %d: %s", http.StatusForbidden, rr.Code, rr.Body.String())
+	}
+}
 func TestHandlerGetMe_Success(t *testing.T) {
 	x := newUserHandlerFixture(t)
 

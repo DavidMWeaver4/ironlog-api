@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"log"
 	"net/http"
@@ -52,18 +53,31 @@ func main() {
 	}
 	data := database.New(db)
 
+	if deleted, err := data.DeleteExpiredRefreshTokens(context.Background()); err != nil {
+		log.Printf("failed to delete expired refresh tokens: %v", err)
+	} else if deleted > 0 {
+		log.Printf("deleted %d expired refresh tokens", deleted)
+	}
+
 	const port = "8080"
 
 	adminIDs, err := resolveAdminUserIDs(os.Getenv("ADMIN_USER_IDS"))
 	if err != nil {
 		log.Fatal(err)
 	}
+	trustProxy, err := resolveTrustProxy(os.Getenv("TRUST_PROXY"))
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	apiCfg := apiConfig{
 		db:           data,
+		dbConn:       db,
 		platform:     envPlatform,
 		jwtSecret:    secretKey,
 		adminUserIDs: adminIDs,
+		trustProxy:   trustProxy,
+		rateLimiter:  newAuthRateLimiter(),
 	}
 	myServer := http.Server{
 		Addr:              ":" + port,
