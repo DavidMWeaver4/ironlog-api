@@ -56,6 +56,7 @@ func main() {
 	if deleted, err := data.DeleteExpiredRefreshTokens(context.Background()); err != nil {
 		log.Printf("failed to delete expired refresh tokens: %v", err)
 	} else if deleted > 0 {
+		// #nosec G706 -- deleted is an int64 RowsAffected count, not user input
 		log.Printf("deleted %d expired refresh tokens", deleted)
 	}
 
