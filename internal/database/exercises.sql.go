@@ -392,17 +392,26 @@ SELECT id, user_id, exercise_name, target_muscles, equipment, difficulty_level, 
 WHERE ($1::text = '' OR difficulty_level = $1)
 AND ($2::text = '' OR equipment = $2)
 AND ($3::text[] IS NULL OR cardinality($3::text[]) = 0 OR target_muscles && $3::text[])
-ORDER BY exercise_name
+ORDER BY exercise_name, id
+LIMIT $5::bigint OFFSET $4::bigint
 `
 
 type SearchExercisesParams struct {
 	Column1 string
 	Column2 string
 	Column3 []string
+	Offset  int64
+	Limit   int64
 }
 
 func (q *Queries) SearchExercises(ctx context.Context, arg SearchExercisesParams) ([]Exercise, error) {
-	rows, err := q.db.QueryContext(ctx, searchExercises, arg.Column1, arg.Column2, pq.Array(arg.Column3))
+	rows, err := q.db.QueryContext(ctx, searchExercises,
+		arg.Column1,
+		arg.Column2,
+		pq.Array(arg.Column3),
+		arg.Offset,
+		arg.Limit,
+	)
 	if err != nil {
 		return nil, err
 	}

@@ -18,7 +18,8 @@ WHERE id = $1;
 -- name: GetWorkoutsInSession :many
 SELECT * FROM workout_exercises
 WHERE workout_session_id = $1
-ORDER BY order_index;
+ORDER BY order_index, id
+LIMIT sqlc.arg('limit')::bigint OFFSET sqlc.arg('offset')::bigint;
 
 -- name: GetNumberOfExercisesInWorkout :one
 SELECT COUNT(*) FROM workout_exercises

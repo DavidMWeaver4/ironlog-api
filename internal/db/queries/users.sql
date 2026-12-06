@@ -18,7 +18,9 @@ SELECT * FROM users
 WHERE email = $1;
 
 -- name: GetUsersEmails :many
-SELECT email From users;
+SELECT email FROM users
+ORDER BY created_at, id
+LIMIT sqlc.arg('limit')::bigint OFFSET sqlc.arg('offset')::bigint;
 
 -- name: CountUsers :one
 SELECT COUNT(*) FROM users;

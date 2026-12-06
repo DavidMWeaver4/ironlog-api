@@ -4,7 +4,7 @@ IMAGE_NAME := ironlog-api
 CONTAINER_NAME := ironlog-api
 DB_CONTAINER_NAME := ironlog-db
 
-.PHONY: build up up-db down shell clean logs migrate-up migrate-down sqlc run test-db-reset test test-cover test-race help
+.PHONY: build up up-db down shell clean logs migrate-up migrate-down sqlc run test-db-reset test test-cover test-race check-security check-static check-fmt check-all help
 
 build:
 	docker build -t $(IMAGE_NAME) .
@@ -54,19 +54,37 @@ test-cover: test-db-reset
 test-race: test-db-reset
 	go test -race ./...
 
+check-security:
+	gosec -exclude-generated ./...
+
+check-static:
+	staticcheck ./...
+
+check-fmt:
+	@test -z "$$(gofmt -l .)"
+	@echo "running fmt"
+
+check-all: check-security test test-race check-static check-fmt
+
+
+
 help:
 	@echo "Available commands:"
-	@echo "  make build         Build docker image"
-	@echo "  make up            Start containers"
-	@echo "  make up-db         Start only the db container"
-	@echo "  make down          Stop containers"
-	@echo "  make clean         Stop containers and wipe volumes"
-	@echo "  make logs          Get docker logs"
-	@echo "  make migrate-up    Run DB migrations"
-	@echo "  make run           Run API locally"
-	@echo "  make shell         Open shell in container"
-	@echo "  make migrate-down  Roll back last migration"
-	@echo "  make sqlc          Regenerate sqlc code"
-	@echo "  make test          Run Go unit tests"
-	@echo "  make test-cover    Run Go tests with coverage"
-	@echo "  make test-race     Run Go tests with race"
+	@echo "  make build          Build docker image"
+	@echo "  make up             Start containers"
+	@echo "  make up-db          Start only the db container"
+	@echo "  make down           Stop containers"
+	@echo "  make clean          Stop containers and wipe volumes"
+	@echo "  make logs           Get docker logs"
+	@echo "  make migrate-up     Run DB migrations"
+	@echo "  make run            Run API locally"
+	@echo "  make shell          Open shell in container"
+	@echo "  make migrate-down   Roll back last migration"
+	@echo "  make sqlc           Regenerate sqlc code"
+	@echo "  make test           Run Go unit tests"
+	@echo "  make test-cover     Run Go tests with coverage"
+	@echo "  make test-race      Run Go tests with race"
+	@echo "  make check-security Run gosec excluding generated"
+	@echo "  make check-static   Run staticcheck"
+	@echo "  make check-fmt      Run gofmt -l"
+	@echo "  make check-all      Run fmt, test, test race, security check, and static check"

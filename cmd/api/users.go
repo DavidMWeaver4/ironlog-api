@@ -4,19 +4,12 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
-	"strconv"
 
 	"github.com/DavidMWeaver4/ironlog-api/internal/auth"
 	"github.com/DavidMWeaver4/ironlog-api/internal/database"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
-)
-
-const (
-	defaultUsersLimit = 50
-	maxUsersLimit     = 200
 )
 
 func (cfg *apiConfig) handlerUsers(w http.ResponseWriter, r *http.Request) {
@@ -218,26 +211,32 @@ func (cfg *apiConfig) handlerAdminUsers(w http.ResponseWriter, r *http.Request) 
 			UpdatedAt: u.UpdatedAt,
 		})
 	}
-	respondWithJSON(w, http.StatusOK, response)
+	respondWithJSON(w, http.StatusOK, newOffsetPage(response, limit, offset))
 }
 
-func parsePagination(r *http.Request) (int64, int64, error) {
-	limit := int64(defaultUsersLimit)
-	offset := int64(0)
+func (cfg *apiConfig) handlerAdminUserEmails(w http.ResponseWriter, r *http.Request) {
+	callerID, err := cfg.getUserIDFromToken(w, r)
+	if err != nil {
+		return
+	}
+	if !cfg.isAdmin(callerID) {
+		respondWithError(w, http.StatusForbidden, "Access denied", nil)
+		return
+	}
 
-	if raw := r.URL.Query().Get("limit"); raw != "" {
-		v, err := strconv.ParseInt(raw, 10, 64)
-		if err != nil || v <= 0 || v > maxUsersLimit {
-			return 0, 0, fmt.Errorf("limit must be between 1 and %d", maxUsersLimit)
-		}
-		limit = v
+	limit, offset, err := parsePagination(r)
+	if err != nil {
+		respondWithError(w, http.StatusBadRequest, err.Error(), nil)
+		return
 	}
-	if raw := r.URL.Query().Get("offset"); raw != "" {
-		v, err := strconv.ParseInt(raw, 10, 64)
-		if err != nil || v < 0 {
-			return 0, 0, fmt.Errorf("offset must be zero or greater")
-		}
-		offset = v
+
+	emails, err := cfg.db.GetUsersEmails(r.Context(), database.GetUsersEmailsParams{
+		Limit:  limit,
+		Offset: offset,
+	})
+	if err != nil {
+		respondWithError(w, http.StatusInternalServerError, "Failed to retrieve emails", err)
+		return
 	}
-	return limit, offset, nil
+	respondWithJSON(w, http.StatusOK, newOffsetPage(emails, limit, offset))
 }

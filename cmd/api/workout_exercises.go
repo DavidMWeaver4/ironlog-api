@@ -106,8 +106,17 @@ func (cfg *apiConfig) handlerGetWorkoutExercisesInSession(w http.ResponseWriter,
 		respondWithAuthError(w, err)
 		return
 	}
+	limit, offset, err := parsePagination(r)
+	if err != nil {
+		respondWithError(w, http.StatusBadRequest, err.Error(), nil)
+		return
+	}
 	var sessionExercises []database.WorkoutExercise
-	sessionExercises, err = cfg.db.GetWorkoutsInSession(r.Context(), exerciseSessionID)
+	sessionExercises, err = cfg.db.GetWorkoutsInSession(r.Context(), database.GetWorkoutsInSessionParams{
+		WorkoutSessionID: exerciseSessionID,
+		Limit:            limit,
+		Offset:           offset,
+	})
 	if err != nil {
 		respondWithError(w, http.StatusInternalServerError, "Failed to retrieve workout exercises", err)
 		return
@@ -116,7 +125,7 @@ func (cfg *apiConfig) handlerGetWorkoutExercisesInSession(w http.ResponseWriter,
 	for _, ws := range sessionExercises {
 		response = append(response, dbExerciseToResponse(ws))
 	}
-	respondWithJSON(w, http.StatusOK, response)
+	respondWithJSON(w, http.StatusOK, newOffsetPage(response, limit, offset))
 
 }
 

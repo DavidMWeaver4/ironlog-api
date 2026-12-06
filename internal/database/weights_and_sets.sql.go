@@ -94,10 +94,18 @@ func (q *Queries) DeleteWeightAndSet(ctx context.Context, arg DeleteWeightAndSet
 const getAllSetsFromExercise = `-- name: GetAllSetsFromExercise :many
 SELECT id, workout_exercises_id, weight, is_kilograms, set_number, reps_target, reps_actual, duration_seconds, rest_time_seconds, created_at, updated_at FROM weights_and_sets
 WHERE workout_exercises_id = $1
+ORDER BY set_number, id
+LIMIT $3::bigint OFFSET $2::bigint
 `
 
-func (q *Queries) GetAllSetsFromExercise(ctx context.Context, workoutExercisesID uuid.UUID) ([]WeightsAndSet, error) {
-	rows, err := q.db.QueryContext(ctx, getAllSetsFromExercise, workoutExercisesID)
+type GetAllSetsFromExerciseParams struct {
+	WorkoutExercisesID uuid.UUID
+	Offset             int64
+	Limit              int64
+}
+
+func (q *Queries) GetAllSetsFromExercise(ctx context.Context, arg GetAllSetsFromExerciseParams) ([]WeightsAndSet, error) {
+	rows, err := q.db.QueryContext(ctx, getAllSetsFromExercise, arg.WorkoutExercisesID, arg.Offset, arg.Limit)
 	if err != nil {
 		return nil, err
 	}
@@ -137,11 +145,18 @@ FROM weights_and_sets
 JOIN workout_exercises
 ON weights_and_sets.workout_exercises_id = workout_exercises.id
 WHERE workout_exercises.workout_session_id = $1
-ORDER BY workout_exercises.order_index, weights_and_sets.set_number
+ORDER BY workout_exercises.order_index, weights_and_sets.set_number, weights_and_sets.id
+LIMIT $3::bigint OFFSET $2::bigint
 `
 
-func (q *Queries) GetAllWeightSetsFromSession(ctx context.Context, workoutSessionID uuid.UUID) ([]WeightsAndSet, error) {
-	rows, err := q.db.QueryContext(ctx, getAllWeightSetsFromSession, workoutSessionID)
+type GetAllWeightSetsFromSessionParams struct {
+	WorkoutSessionID uuid.UUID
+	Offset           int64
+	Limit            int64
+}
+
+func (q *Queries) GetAllWeightSetsFromSession(ctx context.Context, arg GetAllWeightSetsFromSessionParams) ([]WeightsAndSet, error) {
+	rows, err := q.db.QueryContext(ctx, getAllWeightSetsFromSession, arg.WorkoutSessionID, arg.Offset, arg.Limit)
 	if err != nil {
 		return nil, err
 	}

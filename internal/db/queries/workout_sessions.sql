@@ -18,7 +18,9 @@ WHERE id = $1;
 -- name: GetAllWorkoutSessionsSorted :many
 SELECT * FROM workout_sessions
 WHERE user_id = $1
-ORDER BY workout_date DESC;
+  AND (workout_date, id) < (sqlc.arg('cursor_date')::timestamptz, sqlc.arg('cursor_id')::uuid)
+ORDER BY workout_date DESC, id DESC
+LIMIT sqlc.arg('limit')::bigint;
 
 -- name: GetLastWorkoutSession :one
 SELECT * FROM workout_sessions
@@ -34,10 +36,10 @@ WHERE user_id = $1;
 DELETE FROM workout_sessions
 WHERE id = $1 AND user_id = $2;
 
--- name: UpdateWorkoutSession :exec
+-- name: UpdateWorkoutSession :execrows
 UPDATE workout_sessions
 SET workout_date = $1, description = $2, notes = $3, updated_at = NOW()
-WHERE id = $4;
+WHERE id = $4 AND user_id = $5;
 
 -- name: GetLastNWorkoutSessions :many
 SELECT * FROM workout_sessions
@@ -49,10 +51,14 @@ LIMIT $2;
 SELECT * FROM workout_sessions
 WHERE user_id = $1
 AND description ILIKE '%' || $2 || '%'
-ORDER BY workout_date DESC;
+AND (workout_date, id) < (sqlc.arg('cursor_date')::timestamptz, sqlc.arg('cursor_id')::uuid)
+ORDER BY workout_date DESC, id DESC
+LIMIT sqlc.arg('limit')::bigint;
 
 -- name: SearchWorkoutSessionsByDateRange :many
 SELECT * FROM workout_sessions
 WHERE user_id = $1
 AND workout_date BETWEEN $2 AND $3
-ORDER BY workout_date DESC;
+AND (workout_date, id) < (sqlc.arg('cursor_date')::timestamptz, sqlc.arg('cursor_id')::uuid)
+ORDER BY workout_date DESC, id DESC
+LIMIT sqlc.arg('limit')::bigint;

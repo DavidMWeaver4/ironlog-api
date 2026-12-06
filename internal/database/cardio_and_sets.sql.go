@@ -82,10 +82,18 @@ func (q *Queries) DeleteCardioSet(ctx context.Context, arg DeleteCardioSetParams
 const getAllCardioFromExercise = `-- name: GetAllCardioFromExercise :many
 SELECT id, workout_exercises_id, set_number, distance, is_kilometers, duration_seconds, created_at, updated_at FROM cardio_and_sets
 WHERE workout_exercises_id = $1
+ORDER BY set_number, id
+LIMIT $3::bigint OFFSET $2::bigint
 `
 
-func (q *Queries) GetAllCardioFromExercise(ctx context.Context, workoutExercisesID uuid.UUID) ([]CardioAndSet, error) {
-	rows, err := q.db.QueryContext(ctx, getAllCardioFromExercise, workoutExercisesID)
+type GetAllCardioFromExerciseParams struct {
+	WorkoutExercisesID uuid.UUID
+	Offset             int64
+	Limit              int64
+}
+
+func (q *Queries) GetAllCardioFromExercise(ctx context.Context, arg GetAllCardioFromExerciseParams) ([]CardioAndSet, error) {
+	rows, err := q.db.QueryContext(ctx, getAllCardioFromExercise, arg.WorkoutExercisesID, arg.Offset, arg.Limit)
 	if err != nil {
 		return nil, err
 	}
@@ -135,11 +143,18 @@ FROM cardio_and_sets
 JOIN workout_exercises
 ON cardio_and_sets.workout_exercises_id = workout_exercises.id
 WHERE workout_exercises.workout_session_id = $1
-ORDER BY workout_exercises.order_index, cardio_and_sets.set_number
+ORDER BY workout_exercises.order_index, cardio_and_sets.set_number, cardio_and_sets.id
+LIMIT $3::bigint OFFSET $2::bigint
 `
 
-func (q *Queries) GetAllCardioSetsFromSession(ctx context.Context, workoutSessionID uuid.UUID) ([]CardioAndSet, error) {
-	rows, err := q.db.QueryContext(ctx, getAllCardioSetsFromSession, workoutSessionID)
+type GetAllCardioSetsFromSessionParams struct {
+	WorkoutSessionID uuid.UUID
+	Offset           int64
+	Limit            int64
+}
+
+func (q *Queries) GetAllCardioSetsFromSession(ctx context.Context, arg GetAllCardioSetsFromSessionParams) ([]CardioAndSet, error) {
+	rows, err := q.db.QueryContext(ctx, getAllCardioSetsFromSession, arg.WorkoutSessionID, arg.Offset, arg.Limit)
 	if err != nil {
 		return nil, err
 	}

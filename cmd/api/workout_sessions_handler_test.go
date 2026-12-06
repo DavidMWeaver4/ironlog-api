@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -89,19 +90,18 @@ func TestHandlerGetAllMyWorkoutSessions_Success(t *testing.T) {
 	if rr.Code != http.StatusOK {
 		t.Fatalf("expected status %d, got %d: %s", http.StatusOK, rr.Code, rr.Body.String())
 	}
-	response := testingDecodeJSONResponse[[]workoutSessions](t, rr)
+	response := testingDecodeJSONResponse[cursorPage[workoutSessions]](t, rr)
 	expectedIDs := map[uuid.UUID]bool{
 		workoutSessions1.ID: false,
 		workoutSessions2.ID: false,
 		workoutSessions3.ID: false,
 	}
 
-	for _, rep := range response {
+	for _, rep := range response.Items {
 		if _, ok := expectedIDs[rep.ID]; ok {
 			expectedIDs[rep.ID] = true
 		}
 	}
-
 	for id, found := range expectedIDs {
 		if !found {
 			t.Errorf("expected session %v in response, but it was not found", id)
@@ -261,15 +261,15 @@ func TestHandlerSearchWOSByDescription_Success(t *testing.T) {
 	if rr.Code != http.StatusOK {
 		t.Fatalf("expected status %d, got %d: %s", http.StatusOK, rr.Code, rr.Body.String())
 	}
-	response := testingDecodeJSONResponse[[]workoutSessions](t, rr)
+	response := testingDecodeJSONResponse[cursorPage[workoutSessions]](t, rr)
 
-	for _, rep := range response {
+	for _, rep := range response.Items {
 		if rep.ID == session1.ID || rep.ID == session2.ID || rep.ID == session3.ID {
 			t.Errorf("got unexpected session in results: %v", rep.ID)
 		}
 	}
 	found := false
-	for _, rep := range response {
+	for _, rep := range response.Items {
 		if rep.ID == sessionToGet.ID {
 			found = true
 			break
@@ -300,12 +300,12 @@ func TestHandlerSearchWOSByDateRange_Success(t *testing.T) {
 	if rr.Code != http.StatusOK {
 		t.Fatalf("expected status %d, got %d: %s", http.StatusOK, rr.Code, rr.Body.String())
 	}
-	response := testingDecodeJSONResponse[[]workoutSessions](t, rr)
+	response := testingDecodeJSONResponse[cursorPage[workoutSessions]](t, rr)
 
-	if len(response) != 3 {
-		t.Errorf("expected 3 sessions got %d", len(response))
+	if len(response.Items) != 3 {
+		t.Errorf("expected 3 sessions got %d", len(response.Items))
 	}
-	for _, rep := range response {
+	for _, rep := range response.Items {
 		if rep.WorkoutDate.Before(startTime) || rep.WorkoutDate.After(endTime) {
 			t.Errorf("session %v has date %v outside expected range", rep.ID, rep.WorkoutDate)
 		}
@@ -373,4 +373,122 @@ type WorkoutSessionHandlerFixture struct {
 }
 type countResponse struct {
 	Count int64 `json:"count"`
+}
+
+func TestUpdateWorkoutSession_RejectsNonOwner(t *testing.T) {
+	cfg := newTestAPIConfig(t)
+	owner := createTestUser(t, cfg)
+	other := createTestUser(t, cfg)
+	session := createTestWorkoutSession(t, cfg, owner.ID)
+
+	rows, err := cfg.db.UpdateWorkoutSession(context.Background(), database.UpdateWorkoutSessionParams{
+		WorkoutDate: session.WorkoutDate,
+		Description: sql.NullString{},
+		Notes:       sql.NullString{},
+		ID:          session.ID,
+		UserID:      other.ID,
+	})
+	if err != nil {
+		t.Fatalf("update failed: %v", err)
+	}
+	if rows != 0 {
+		t.Fatalf("expected non-owner update to affect 0 rows, got %d", rows)
+	}
+}
+func TestHandlerGetAllMyWorkoutSessions_KeysetPagination(t *testing.T) {
+	x := testingWorkoutSessionHandlerSetup(t)
+
+	now := time.Now().UTC()
+	oldest := createTestWorkoutSessionWithDate(t, x.cfg, x.user.ID, now.Add(-3*time.Hour))
+	middle := createTestWorkoutSessionWithDate(t, x.cfg, x.user.ID, now.Add(-2*time.Hour))
+	newest := createTestWorkoutSessionWithDate(t, x.cfg, x.user.ID, now.Add(-1*time.Hour))
+
+	req := testingCreateAuthenticatedJSONRequest(http.MethodGet, "/api/v1/workout_sessions/me?limit=2", nil, x.token)
+	rr := testingExecuteRequest(http.HandlerFunc(x.cfg.handlerGetAllMyWorkoutSessions), req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected status %d, got %d: %s", http.StatusOK, rr.Code, rr.Body.String())
+	}
+
+	page1 := testingDecodeJSONResponse[cursorPage[workoutSessions]](t, rr)
+	if len(page1.Items) != 2 {
+		t.Fatalf("expected 2 items on page 1, got %d", len(page1.Items))
+	}
+	if !page1.HasMore {
+		t.Fatalf("expected has_more on page 1")
+	}
+	if page1.NextCursor == nil {
+		t.Fatalf("expected next_cursor on page 1")
+	}
+	if page1.Items[0].ID != newest.ID || page1.Items[1].ID != middle.ID {
+		t.Fatalf("unexpected page 1 order")
+	}
+
+	req2 := testingCreateAuthenticatedJSONRequest(http.MethodGet, "/api/v1/workout_sessions/me?limit=2&cursor="+*page1.NextCursor, nil, x.token)
+	rr2 := testingExecuteRequest(http.HandlerFunc(x.cfg.handlerGetAllMyWorkoutSessions), req2)
+	if rr2.Code != http.StatusOK {
+		t.Fatalf("expected status %d, got %d: %s", http.StatusOK, rr2.Code, rr2.Body.String())
+	}
+
+	page2 := testingDecodeJSONResponse[cursorPage[workoutSessions]](t, rr2)
+	if len(page2.Items) != 1 || page2.Items[0].ID != oldest.ID {
+		t.Fatalf("expected oldest session on page 2")
+	}
+	if page2.HasMore {
+		t.Errorf("expected has_more false on page 2")
+	}
+	if page2.NextCursor != nil {
+		t.Errorf("expected no next_cursor on page 2")
+	}
+}
+
+func TestHandlerGetAllMyWorkoutSessions_KeysetSameDate(t *testing.T) {
+	x := testingWorkoutSessionHandlerSetup(t)
+
+	date := time.Now().UTC().Add(-time.Hour)
+	first := createTestWorkoutSessionWithDate(t, x.cfg, x.user.ID, date)
+	second := createTestWorkoutSessionWithDate(t, x.cfg, x.user.ID, date)
+
+	seen := map[uuid.UUID]bool{}
+	cursor := ""
+	for i := 0; i < 5; i++ {
+		path := "/api/v1/workout_sessions/me?limit=1"
+		if cursor != "" {
+			path += "&cursor=" + cursor
+		}
+		req := testingCreateAuthenticatedJSONRequest(http.MethodGet, path, nil, x.token)
+		rr := testingExecuteRequest(http.HandlerFunc(x.cfg.handlerGetAllMyWorkoutSessions), req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("expected status %d, got %d: %s", http.StatusOK, rr.Code, rr.Body.String())
+		}
+
+		page := testingDecodeJSONResponse[cursorPage[workoutSessions]](t, rr)
+		for _, item := range page.Items {
+			seen[item.ID] = true
+		}
+		if !page.HasMore {
+			break
+		}
+		if page.NextCursor == nil {
+			t.Fatalf("expected next_cursor while has_more is true")
+		}
+		cursor = *page.NextCursor
+	}
+
+	if !seen[first.ID] || !seen[second.ID] {
+		t.Errorf("expected both same-date sessions, saw %v", seen)
+	}
+	if len(seen) != 2 {
+		t.Errorf("expected exactly 2 unique sessions, got %d", len(seen))
+	}
+}
+
+func TestHandlerGetAllMyWorkoutSessions_InvalidCursor(t *testing.T) {
+	x := testingWorkoutSessionHandlerSetup(t)
+
+	req := testingCreateAuthenticatedJSONRequest(http.MethodGet, "/api/v1/workout_sessions/me?cursor=not-a-cursor", nil, x.token)
+	rr := testingExecuteRequest(http.HandlerFunc(x.cfg.handlerGetAllMyWorkoutSessions), req)
+
+	if rr.Code != http.StatusBadRequest {
+		t.Fatalf("expected status %d, got %d: %s", http.StatusBadRequest, rr.Code, rr.Body.String())
+	}
 }

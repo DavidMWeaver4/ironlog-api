@@ -83,12 +83,12 @@ func TestHandlerGetWorkoutExercisesInSession_Success(t *testing.T) {
 	if rr.Code != http.StatusOK {
 		t.Fatalf("expected status %d, got %d: %s", http.StatusOK, rr.Code, rr.Body.String())
 	}
-	response := testingDecodeJSONResponse[[]workoutExercise](t, rr)
-	if len(response) != 2 {
-		t.Fatalf("expected 2 workout exercises, got %d", len(response))
+	response := testingDecodeJSONResponse[offsetPage[workoutExercise]](t, rr)
+	if len(response.Items) != 2 {
+		t.Fatalf("expected 2 workout exercises, got %d", len(response.Items))
 	}
 	expectedIDs := map[uuid.UUID]bool{workoutExercise1.ID: false, workoutExercise2.ID: false}
-	for _, item := range response {
+	for _, item := range response.Items {
 		if _, ok := expectedIDs[item.ID]; ok {
 			expectedIDs[item.ID] = true
 		}

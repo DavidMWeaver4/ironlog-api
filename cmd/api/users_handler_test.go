@@ -314,16 +314,16 @@ func TestHandlerSearchExercises_ReturnsOtherUsersExercises(t *testing.T) {
 	otherUser := createTestUser(t, x.cfg)
 	otherExercise := createTestExercise(t, x.cfg, otherUser.ID)
 
-	req := testingCreateAuthenticatedJSONRequest(http.MethodGet, "/api/v1/exercises/search?muscle=chest", nil, x.token)
+	req := testingCreateAuthenticatedJSONRequest(http.MethodGet, "/api/v1/exercises/search?muscle=chest&limit=200", nil, x.token)
 	rr := testingExecuteRequest(http.HandlerFunc(x.cfg.handlerSearchExercises), req)
 
 	if rr.Code != http.StatusOK {
 		t.Fatalf("expected status %d, got %d: %s", http.StatusOK, rr.Code, rr.Body.String())
 	}
 
-	response := testingDecodeJSONResponse[[]exercise](t, rr)
+	response := testingDecodeJSONResponse[offsetPage[exercise]](t, rr)
 	found := false
-	for _, ex := range response {
+	for _, ex := range response.Items {
 		if ex.ID == otherExercise.ID {
 			found = true
 			break
@@ -382,10 +382,10 @@ func TestHandlerAdminUsers_Success(t *testing.T) {
 		t.Fatalf("expected status %d, got %d: %s", http.StatusOK, rr.Code, rr.Body.String())
 	}
 
-	response := testingDecodeJSONResponse[[]userResponse](t, rr)
+	response := testingDecodeJSONResponse[offsetPage[userResponse]](t, rr)
 
 	var foundAdmin, foundOther bool
-	for _, u := range response {
+	for _, u := range response.Items {
 		if u.UserID == admin.ID {
 			foundAdmin = true
 		}
@@ -399,6 +399,7 @@ func TestHandlerAdminUsers_Success(t *testing.T) {
 	if !foundOther {
 		t.Error("expected other user in response")
 	}
+
 }
 
 func TestHandlerAdminUsers_Forbidden(t *testing.T) {
@@ -440,9 +441,9 @@ func TestHandlerAdminUsers_Pagination(t *testing.T) {
 		t.Fatalf("expected status %d, got %d: %s", http.StatusOK, rr.Code, rr.Body.String())
 	}
 
-	response := testingDecodeJSONResponse[[]userResponse](t, rr)
-	if len(response) != 1 {
-		t.Fatalf("expected 1 user, got %d", len(response))
+	response := testingDecodeJSONResponse[offsetPage[userResponse]](t, rr)
+	if len(response.Items) != 1 {
+		t.Fatalf("expected 1 user, got %d", len(response.Items))
 	}
 }
 
@@ -498,5 +499,74 @@ func TestHandlerChangePassword_RevokesRefreshTokens(t *testing.T) {
 	}
 	if !stored.IsRevoked {
 		t.Error("expected refresh token to be revoked after password change")
+	}
+}
+func TestHandlerAdminUserEmails_Success(t *testing.T) {
+	cfg := newTestAPIConfig(t)
+	admin := createTestUser(t, cfg)
+	other := createTestUser(t, cfg)
+	cfg.adminUserIDs[admin.ID] = struct{}{}
+	token := testingCreateJWT(t, cfg, admin.ID)
+
+	req := testingCreateAuthenticatedJSONRequest(http.MethodGet, "/api/v1/admin/users/emails", nil, token)
+	rr := testingExecuteRequest(http.HandlerFunc(cfg.handlerAdminUserEmails), req)
+
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected status %d, got %d: %s", http.StatusOK, rr.Code, rr.Body.String())
+	}
+
+	emails := testingDecodeJSONResponse[offsetPage[string]](t, rr)
+	found := make(map[string]bool, len(emails.Items))
+	for _, e := range emails.Items {
+		found[e] = true
+	}
+	if !found[admin.Email] || !found[other.Email] {
+		t.Errorf("expected admin and other emails, got %v", emails.Items)
+	}
+
+}
+
+func TestHandlerAdminUserEmails_Forbidden(t *testing.T) {
+	cfg := newTestAPIConfig(t)
+	user := createTestUser(t, cfg)
+	token := testingCreateJWT(t, cfg, user.ID)
+
+	req := testingCreateAuthenticatedJSONRequest(http.MethodGet, "/api/v1/admin/users/emails", nil, token)
+	rr := testingExecuteRequest(http.HandlerFunc(cfg.handlerAdminUserEmails), req)
+
+	if rr.Code != http.StatusForbidden {
+		t.Fatalf("expected status %d, got %d: %s", http.StatusForbidden, rr.Code, rr.Body.String())
+	}
+}
+
+func TestHandlerAdminUserEmails_Unauthenticated(t *testing.T) {
+	cfg := newTestAPIConfig(t)
+
+	req := testingCreateAuthenticatedJSONRequest(http.MethodGet, "/api/v1/admin/users/emails", nil, "")
+	rr := testingExecuteRequest(http.HandlerFunc(cfg.handlerAdminUserEmails), req)
+
+	if rr.Code != http.StatusUnauthorized {
+		t.Fatalf("expected status %d, got %d: %s", http.StatusUnauthorized, rr.Code, rr.Body.String())
+	}
+}
+
+func TestHandlerAdminUserEmails_Pagination(t *testing.T) {
+	cfg := newTestAPIConfig(t)
+	admin := createTestUser(t, cfg)
+	createTestUser(t, cfg)
+	createTestUser(t, cfg)
+	cfg.adminUserIDs[admin.ID] = struct{}{}
+	token := testingCreateJWT(t, cfg, admin.ID)
+
+	req := testingCreateAuthenticatedJSONRequest(http.MethodGet, "/api/v1/admin/users/emails?limit=1&offset=1", nil, token)
+	rr := testingExecuteRequest(http.HandlerFunc(cfg.handlerAdminUserEmails), req)
+
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected status %d, got %d: %s", http.StatusOK, rr.Code, rr.Body.String())
+	}
+
+	emails := testingDecodeJSONResponse[offsetPage[string]](t, rr)
+	if len(emails.Items) != 1 {
+		t.Fatalf("expected 1 email, got %d", len(emails.Items))
 	}
 }

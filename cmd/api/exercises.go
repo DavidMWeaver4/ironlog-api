@@ -133,10 +133,17 @@ func (cfg *apiConfig) handlerSearchExercises(w http.ResponseWriter, r *http.Requ
 		muscleParam = []string{muscle}
 	}
 
+	limit, offset, err := parsePagination(r)
+	if err != nil {
+		respondWithError(w, http.StatusBadRequest, err.Error(), nil)
+		return
+	}
 	exercises, err := cfg.db.SearchExercises(r.Context(), database.SearchExercisesParams{
 		Column1: difficulty,
 		Column2: equipment,
 		Column3: muscleParam,
+		Limit:   limit,
+		Offset:  offset,
 	})
 	if err != nil {
 		respondWithError(w, http.StatusInternalServerError, "Failed to retrieve exercises", err)
@@ -147,7 +154,7 @@ func (cfg *apiConfig) handlerSearchExercises(w http.ResponseWriter, r *http.Requ
 	for _, el := range exercises {
 		response = append(response, dbExerciseLibraryToResponse(el))
 	}
-	respondWithJSON(w, http.StatusOK, response)
+	respondWithJSON(w, http.StatusOK, newOffsetPage(response, limit, offset))
 }
 func (cfg *apiConfig) handlerUpdateExercise(w http.ResponseWriter, r *http.Request) {
 	userID, err := cfg.getUserIDFromToken(w, r)

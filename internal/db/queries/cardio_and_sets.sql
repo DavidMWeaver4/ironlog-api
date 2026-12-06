@@ -18,7 +18,9 @@ WHERE id = $1;
 
 -- name: GetAllCardioFromExercise :many
 SELECT * FROM cardio_and_sets
-WHERE workout_exercises_id = $1;
+WHERE workout_exercises_id = $1
+ORDER BY set_number, id
+LIMIT sqlc.arg('limit')::bigint OFFSET sqlc.arg('offset')::bigint;
 
 -- name: GetSetDistance :one
 SELECT distance FROM cardio_and_sets
@@ -59,7 +61,8 @@ FROM cardio_and_sets
 JOIN workout_exercises
 ON cardio_and_sets.workout_exercises_id = workout_exercises.id
 WHERE workout_exercises.workout_session_id = $1
-ORDER BY workout_exercises.order_index, cardio_and_sets.set_number;
+ORDER BY workout_exercises.order_index, cardio_and_sets.set_number, cardio_and_sets.id
+LIMIT sqlc.arg('limit')::bigint OFFSET sqlc.arg('offset')::bigint;
 
 -- name: GetTotalSessionCardioDuration :one
 SELECT COALESCE(SUM(cardio_and_sets.duration_seconds), 0)::bigint

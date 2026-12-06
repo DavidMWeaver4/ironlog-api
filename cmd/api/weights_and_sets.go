@@ -89,7 +89,17 @@ func (cfg *apiConfig) handlerGetAllSetsFromExercise(w http.ResponseWriter, r *ht
 		respondWithAuthError(w, err)
 		return
 	}
-	setsInSession, err := cfg.db.GetAllSetsFromExercise(r.Context(), workoutExerciseID)
+	limit, offset, err := parsePagination(r)
+	if err != nil {
+		respondWithError(w, http.StatusBadRequest, err.Error(), nil)
+		return
+	}
+
+	setsInSession, err := cfg.db.GetAllSetsFromExercise(r.Context(), database.GetAllSetsFromExerciseParams{
+		WorkoutExercisesID: workoutExerciseID,
+		Limit:              limit,
+		Offset:             offset,
+	})
 	if err != nil {
 		respondWithError(w, http.StatusInternalServerError, "Failed to retrieve workout exercise", err)
 		return
@@ -98,7 +108,7 @@ func (cfg *apiConfig) handlerGetAllSetsFromExercise(w http.ResponseWriter, r *ht
 	for _, sis := range setsInSession {
 		response = append(response, weightSetResponse(sis))
 	}
-	respondWithJSON(w, http.StatusOK, response)
+	respondWithJSON(w, http.StatusOK, newOffsetPage(response, limit, offset))
 }
 
 func (cfg *apiConfig) handlerDeleteWeightAndSet(w http.ResponseWriter, r *http.Request) {
@@ -304,7 +314,17 @@ func (cfg *apiConfig) handlerGetAllSetsFromSession(w http.ResponseWriter, r *htt
 		return
 	}
 
-	sets, err := cfg.db.GetAllWeightSetsFromSession(r.Context(), sessionID)
+	limit, offset, err := parsePagination(r)
+	if err != nil {
+		respondWithError(w, http.StatusBadRequest, err.Error(), nil)
+		return
+	}
+
+	sets, err := cfg.db.GetAllWeightSetsFromSession(r.Context(), database.GetAllWeightSetsFromSessionParams{
+		WorkoutSessionID: sessionID,
+		Limit:            limit,
+		Offset:           offset,
+	})
 	if err != nil {
 		respondWithError(w, http.StatusInternalServerError, "failed to retrieve sets", err)
 		return
@@ -315,7 +335,7 @@ func (cfg *apiConfig) handlerGetAllSetsFromSession(w http.ResponseWriter, r *htt
 		response = append(response, weightSetResponse(s))
 	}
 
-	respondWithJSON(w, http.StatusOK, response)
+	respondWithJSON(w, http.StatusOK, newOffsetPage(response, limit, offset))
 }
 func (cfg *apiConfig) handlerGetTotalSessionVolume(w http.ResponseWriter, r *http.Request) {
 	userID, err := cfg.getUserIDFromToken(w, r)

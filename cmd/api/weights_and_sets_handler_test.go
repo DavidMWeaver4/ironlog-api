@@ -79,12 +79,12 @@ func TestHandlerGetAllSetsFromSession_Success(t *testing.T) {
 	if rr.Code != http.StatusOK {
 		t.Fatalf("expected status %d, got %d: %s", http.StatusOK, rr.Code, rr.Body.String())
 	}
-	response := testingDecodeJSONResponse[[]weightAndSets](t, rr)
-	if len(response) != 2 {
-		t.Errorf("expected 2 sets got %d", len(response))
+	response := testingDecodeJSONResponse[offsetPage[weightAndSets]](t, rr)
+	if len(response.Items) != 2 {
+		t.Errorf("expected 2 sets got %d", len(response.Items))
 	}
 	expectedIDs := map[uuid.UUID]bool{set1.ID: false, set2.ID: false}
-	for _, item := range response {
+	for _, item := range response.Items {
 		if _, ok := expectedIDs[item.ID]; ok {
 			expectedIDs[item.ID] = true
 		}
@@ -299,16 +299,16 @@ func TestHandlerGetAllSetsFromExercise_Success(t *testing.T) {
 		t.Fatalf("expected status %d, got %d: %s", http.StatusOK, rr.Code, rr.Body.String())
 	}
 
-	response := testingDecodeJSONResponse[[]weightAndSets](t, rr)
-	if len(response) != 2 {
-		t.Fatalf("expected 2 sets, got %d", len(response))
+	response := testingDecodeJSONResponse[offsetPage[weightAndSets]](t, rr)
+	if len(response.Items) != 2 {
+		t.Fatalf("expected 2 sets, got %d", len(response.Items))
 	}
 
 	found := map[string]bool{
 		set1.ID.String(): false,
 		set2.ID.String(): false,
 	}
-	for _, item := range response {
+	for _, item := range response.Items {
 		if item.WorkoutExercisesID != x.workoutExercise.ID {
 			t.Errorf("expected workout exercise %v, got %v", x.workoutExercise.ID, item.WorkoutExercisesID)
 		}
@@ -319,6 +319,29 @@ func TestHandlerGetAllSetsFromExercise_Success(t *testing.T) {
 
 	if !found[set1.ID.String()] || !found[set2.ID.String()] {
 		t.Error("expected both created sets in response")
+	}
+}
+
+func TestHandlerGetAllSetsFromExercise_Pagination(t *testing.T) {
+	x := testingWeightHandlerSetup(t)
+	createTestWeightSet(t, x.cfg, x.workoutExercise)
+	createTestWeightSet(t, x.cfg, x.workoutExercise)
+
+	path := "/api/v1/workout_exercises/" + x.workoutExercise.ID.String() + "/weight_sets?limit=1&offset=1"
+	req := testingCreateAuthenticatedJSONRequest(http.MethodGet, path, nil, x.token)
+	req.SetPathValue("id", x.workoutExercise.ID.String())
+
+	rr := testingExecuteRequest(http.HandlerFunc(x.cfg.handlerGetAllSetsFromExercise), req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected status %d, got %d: %s", http.StatusOK, rr.Code, rr.Body.String())
+	}
+
+	page := testingDecodeJSONResponse[offsetPage[weightAndSets]](t, rr)
+	if len(page.Items) != 1 {
+		t.Fatalf("expected 1 set, got %d", len(page.Items))
+	}
+	if page.Limit != 1 || page.Offset != 1 {
+		t.Errorf("expected limit=1 offset=1, got limit=%d offset=%d", page.Limit, page.Offset)
 	}
 }
 

@@ -86,7 +86,17 @@ func (cfg *apiConfig) handlerGetAllCardioFromExercise(w http.ResponseWriter, r *
 		respondWithAuthError(w, err)
 		return
 	}
-	setsInSession, err := cfg.db.GetAllCardioFromExercise(r.Context(), workoutExerciseID)
+	limit, offset, err := parsePagination(r)
+	if err != nil {
+		respondWithError(w, http.StatusBadRequest, err.Error(), nil)
+		return
+	}
+
+	setsInSession, err := cfg.db.GetAllCardioFromExercise(r.Context(), database.GetAllCardioFromExerciseParams{
+		WorkoutExercisesID: workoutExerciseID,
+		Limit:              limit,
+		Offset:             offset,
+	})
 	if err != nil {
 		respondWithError(w, http.StatusInternalServerError, "Failed to retrieve workout session", err)
 		return
@@ -95,7 +105,7 @@ func (cfg *apiConfig) handlerGetAllCardioFromExercise(w http.ResponseWriter, r *
 	for _, sis := range setsInSession {
 		response = append(response, cardioSetResponse(sis))
 	}
-	respondWithJSON(w, http.StatusOK, response)
+	respondWithJSON(w, http.StatusOK, newOffsetPage(response, limit, offset))
 }
 func (cfg *apiConfig) handlerDeleteCardioSet(w http.ResponseWriter, r *http.Request) {
 	userID, err := cfg.getUserIDFromToken(w, r)
@@ -280,7 +290,17 @@ func (cfg *apiConfig) handlerGetAllCardioSessionSets(w http.ResponseWriter, r *h
 		return
 	}
 
-	sets, err := cfg.db.GetAllCardioSetsFromSession(r.Context(), sessionID)
+	limit, offset, err := parsePagination(r)
+	if err != nil {
+		respondWithError(w, http.StatusBadRequest, err.Error(), nil)
+		return
+	}
+
+	sets, err := cfg.db.GetAllCardioSetsFromSession(r.Context(), database.GetAllCardioSetsFromSessionParams{
+		WorkoutSessionID: sessionID,
+		Limit:            limit,
+		Offset:           offset,
+	})
 
 	if err != nil {
 		respondWithError(w, http.StatusInternalServerError, "Failed to retrieve sets", err)
@@ -293,7 +313,7 @@ func (cfg *apiConfig) handlerGetAllCardioSessionSets(w http.ResponseWriter, r *h
 		response = append(response, cardioSetResponse(s))
 	}
 
-	respondWithJSON(w, http.StatusOK, response)
+	respondWithJSON(w, http.StatusOK, newOffsetPage(response, limit, offset))
 }
 
 func (cfg *apiConfig) handlerGetAllCardioSessionDuration(w http.ResponseWriter, r *http.Request) {

@@ -73,4 +73,5 @@ SELECT * FROM exercises
 WHERE ($1::text = '' OR difficulty_level = $1)
 AND ($2::text = '' OR equipment = $2)
 AND ($3::text[] IS NULL OR cardinality($3::text[]) = 0 OR target_muscles && $3::text[])
-ORDER BY exercise_name;
+ORDER BY exercise_name, id
+LIMIT sqlc.arg('limit')::bigint OFFSET sqlc.arg('offset')::bigint;

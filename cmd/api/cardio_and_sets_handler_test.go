@@ -79,16 +79,16 @@ func TestHandlerGetAllCardioFromExercise_Success(t *testing.T) {
 	if rr.Code != http.StatusOK {
 		t.Fatalf("expected status %d got %d: %s", http.StatusOK, rr.Code, rr.Body.String())
 	}
-	response := testingDecodeJSONResponse[[]cardioAndSets](t, rr)
-	if len(response) != 2 {
-		t.Errorf("expected length 2, got %d", len(response))
+	response := testingDecodeJSONResponse[offsetPage[cardioAndSets]](t, rr)
+	if len(response.Items) != 2 {
+		t.Errorf("expected length 2, got %d", len(response.Items))
 	}
 	expected := map[uuid.UUID]bool{
 		set1.ID: false,
 		set2.ID: false,
 	}
 
-	for _, s := range response {
+	for _, s := range response.Items {
 		if _, ok := expected[s.ID]; ok {
 			expected[s.ID] = true
 		}
@@ -258,12 +258,12 @@ func TestHandlerGetAllCardioSessionSets_Success(t *testing.T) {
 	if rr.Code != http.StatusOK {
 		t.Fatalf("expected status %d, got %d: %s", http.StatusOK, rr.Code, rr.Body.String())
 	}
-	response := testingDecodeJSONResponse[[]cardioAndSets](t, rr)
-	if len(response) != 2 {
-		t.Errorf("expected 2 sets got %d", len(response))
+	response := testingDecodeJSONResponse[offsetPage[cardioAndSets]](t, rr)
+	if len(response.Items) != 2 {
+		t.Errorf("expected 2 sets got %d", len(response.Items))
 	}
 	expectedID := map[uuid.UUID]bool{set1.ID: false, set2.ID: false}
-	for _, item := range response {
+	for _, item := range response.Items {
 		if _, ok := expectedID[item.ID]; ok {
 			expectedID[item.ID] = true
 		}

@@ -109,11 +109,18 @@ func (q *Queries) GetUserFromID(ctx context.Context, id uuid.UUID) (User, error)
 }
 
 const getUsersEmails = `-- name: GetUsersEmails :many
-SELECT email From users
+SELECT email FROM users
+ORDER BY created_at, id
+LIMIT $2::bigint OFFSET $1::bigint
 `
 
-func (q *Queries) GetUsersEmails(ctx context.Context) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, getUsersEmails)
+type GetUsersEmailsParams struct {
+	Offset int64
+	Limit  int64
+}
+
+func (q *Queries) GetUsersEmails(ctx context.Context, arg GetUsersEmailsParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, getUsersEmails, arg.Offset, arg.Limit)
 	if err != nil {
 		return nil, err
 	}

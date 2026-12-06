@@ -78,11 +78,25 @@ func (q *Queries) DeleteWorkoutSession(ctx context.Context, arg DeleteWorkoutSes
 const getAllWorkoutSessionsSorted = `-- name: GetAllWorkoutSessionsSorted :many
 SELECT id, user_id, workout_date, description, notes, created_at, updated_at FROM workout_sessions
 WHERE user_id = $1
-ORDER BY workout_date DESC
+  AND (workout_date, id) < ($2::timestamptz, $3::uuid)
+ORDER BY workout_date DESC, id DESC
+LIMIT $4::bigint
 `
 
-func (q *Queries) GetAllWorkoutSessionsSorted(ctx context.Context, userID uuid.UUID) ([]WorkoutSession, error) {
-	rows, err := q.db.QueryContext(ctx, getAllWorkoutSessionsSorted, userID)
+type GetAllWorkoutSessionsSortedParams struct {
+	UserID     uuid.UUID
+	CursorDate time.Time
+	CursorID   uuid.UUID
+	Limit      int64
+}
+
+func (q *Queries) GetAllWorkoutSessionsSorted(ctx context.Context, arg GetAllWorkoutSessionsSortedParams) ([]WorkoutSession, error) {
+	rows, err := q.db.QueryContext(ctx, getAllWorkoutSessionsSorted,
+		arg.UserID,
+		arg.CursorDate,
+		arg.CursorID,
+		arg.Limit,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -213,17 +227,29 @@ const searchWorkoutSessionsByDateRange = `-- name: SearchWorkoutSessionsByDateRa
 SELECT id, user_id, workout_date, description, notes, created_at, updated_at FROM workout_sessions
 WHERE user_id = $1
 AND workout_date BETWEEN $2 AND $3
-ORDER BY workout_date DESC
+AND (workout_date, id) < ($4::timestamptz, $5::uuid)
+ORDER BY workout_date DESC, id DESC
+LIMIT $6::bigint
 `
 
 type SearchWorkoutSessionsByDateRangeParams struct {
 	UserID        uuid.UUID
 	WorkoutDate   time.Time
 	WorkoutDate_2 time.Time
+	CursorDate    time.Time
+	CursorID      uuid.UUID
+	Limit         int64
 }
 
 func (q *Queries) SearchWorkoutSessionsByDateRange(ctx context.Context, arg SearchWorkoutSessionsByDateRangeParams) ([]WorkoutSession, error) {
-	rows, err := q.db.QueryContext(ctx, searchWorkoutSessionsByDateRange, arg.UserID, arg.WorkoutDate, arg.WorkoutDate_2)
+	rows, err := q.db.QueryContext(ctx, searchWorkoutSessionsByDateRange,
+		arg.UserID,
+		arg.WorkoutDate,
+		arg.WorkoutDate_2,
+		arg.CursorDate,
+		arg.CursorID,
+		arg.Limit,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -257,16 +283,27 @@ const searchWorkoutSessionsByDescription = `-- name: SearchWorkoutSessionsByDesc
 SELECT id, user_id, workout_date, description, notes, created_at, updated_at FROM workout_sessions
 WHERE user_id = $1
 AND description ILIKE '%' || $2 || '%'
-ORDER BY workout_date DESC
+AND (workout_date, id) < ($3::timestamptz, $4::uuid)
+ORDER BY workout_date DESC, id DESC
+LIMIT $5::bigint
 `
 
 type SearchWorkoutSessionsByDescriptionParams struct {
-	UserID  uuid.UUID
-	Column2 sql.NullString
+	UserID     uuid.UUID
+	Column2    sql.NullString
+	CursorDate time.Time
+	CursorID   uuid.UUID
+	Limit      int64
 }
 
 func (q *Queries) SearchWorkoutSessionsByDescription(ctx context.Context, arg SearchWorkoutSessionsByDescriptionParams) ([]WorkoutSession, error) {
-	rows, err := q.db.QueryContext(ctx, searchWorkoutSessionsByDescription, arg.UserID, arg.Column2)
+	rows, err := q.db.QueryContext(ctx, searchWorkoutSessionsByDescription,
+		arg.UserID,
+		arg.Column2,
+		arg.CursorDate,
+		arg.CursorID,
+		arg.Limit,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -296,10 +333,10 @@ func (q *Queries) SearchWorkoutSessionsByDescription(ctx context.Context, arg Se
 	return items, nil
 }
 
-const updateWorkoutSession = `-- name: UpdateWorkoutSession :exec
+const updateWorkoutSession = `-- name: UpdateWorkoutSession :execrows
 UPDATE workout_sessions
 SET workout_date = $1, description = $2, notes = $3, updated_at = NOW()
-WHERE id = $4
+WHERE id = $4 AND user_id = $5
 `
 
 type UpdateWorkoutSessionParams struct {
@@ -307,14 +344,19 @@ type UpdateWorkoutSessionParams struct {
 	Description sql.NullString
 	Notes       sql.NullString
 	ID          uuid.UUID
+	UserID      uuid.UUID
 }
 
-func (q *Queries) UpdateWorkoutSession(ctx context.Context, arg UpdateWorkoutSessionParams) error {
-	_, err := q.db.ExecContext(ctx, updateWorkoutSession,
+func (q *Queries) UpdateWorkoutSession(ctx context.Context, arg UpdateWorkoutSessionParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateWorkoutSession,
 		arg.WorkoutDate,
 		arg.Description,
 		arg.Notes,
 		arg.ID,
+		arg.UserID,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

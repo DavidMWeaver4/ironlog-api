@@ -22,6 +22,7 @@ func newRouter(cfg *apiConfig) http.Handler {
 	mux.HandleFunc("PUT /api/v1/users/me/password", cfg.handlerChangePassword)
 	mux.HandleFunc("DELETE /api/v1/users/me", cfg.handlerDeleteMe)
 	mux.HandleFunc("GET /api/v1/admin/users", cfg.handlerAdminUsers)
+	mux.HandleFunc("GET /api/v1/admin/users/emails", cfg.handlerAdminUserEmails)
 
 	// workout_session handlers
 	mux.HandleFunc("POST /api/v1/workout_sessions", cfg.handlerCreateWorkoutSession)

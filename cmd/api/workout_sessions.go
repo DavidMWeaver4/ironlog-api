@@ -57,22 +57,29 @@ func (cfg *apiConfig) handlerGetAllMyWorkoutSessions(w http.ResponseWriter, r *h
 	if err != nil {
 		return
 	}
-	var workSess []database.WorkoutSession
-	workSess, err = cfg.db.GetAllWorkoutSessionsSorted(r.Context(), userID)
+	limit, _, err := parsePagination(r)
+	if err != nil {
+		respondWithError(w, http.StatusBadRequest, err.Error(), nil)
+		return
+	}
+	cursorDate, cursorID, err := parseSessionCursor(r)
+	if err != nil {
+		respondWithError(w, http.StatusBadRequest, "Invalid cursor", nil)
+		return
+	}
 
+	workSess, err := cfg.db.GetAllWorkoutSessionsSorted(r.Context(), database.GetAllWorkoutSessionsSortedParams{
+		UserID:     userID,
+		CursorDate: cursorDate,
+		CursorID:   cursorID,
+		Limit:      limit + 1,
+	})
 	if err != nil {
 		respondWithError(w, http.StatusInternalServerError, "Failed to retrieve workout session", err)
 		return
 	}
 
-	response := make([]workoutSessions, 0)
-
-	for _, ws := range workSess {
-		response = append(response, dbSessionToResponse(ws))
-	}
-
-	respondWithJSON(w, http.StatusOK, response)
-
+	respondWithJSON(w, http.StatusOK, newSessionCursorPage(workSess, limit))
 }
 func (cfg *apiConfig) handlerGetWorkoutSessionByID(w http.ResponseWriter, r *http.Request) {
 	userID, err := cfg.getUserIDFromToken(w, r)
@@ -119,18 +126,18 @@ func (cfg *apiConfig) handlerUpdateWorkoutSession(w http.ResponseWriter, r *http
 		respondWithAuthError(w, err)
 		return
 	}
-	err = cfg.db.UpdateWorkoutSession(r.Context(), database.UpdateWorkoutSessionParams{
+	_, err = cfg.db.UpdateWorkoutSession(r.Context(), database.UpdateWorkoutSessionParams{
 		WorkoutDate: params.WorkoutDate,
 		Description: sql.NullString{
 			String: params.Description,
 			Valid:  params.Description != "",
 		},
-
 		Notes: sql.NullString{
 			String: params.Notes,
 			Valid:  params.Notes != "",
 		},
-		ID: ID,
+		ID:     ID,
+		UserID: userID,
 	})
 	if err != nil {
 		respondWithError(w, http.StatusInternalServerError, "Couldn't update database", err)
@@ -243,24 +250,33 @@ func (cfg *apiConfig) handlerSearchWOSByDescription(w http.ResponseWriter, r *ht
 		respondWithError(w, http.StatusBadRequest, "Missing search query", nil)
 		return
 	}
-	var workSess []database.WorkoutSession
-	workSess, err = cfg.db.SearchWorkoutSessionsByDescription(r.Context(), database.SearchWorkoutSessionsByDescriptionParams{
+	limit, _, err := parsePagination(r)
+	if err != nil {
+		respondWithError(w, http.StatusBadRequest, err.Error(), nil)
+		return
+	}
+	cursorDate, cursorID, err := parseSessionCursor(r)
+	if err != nil {
+		respondWithError(w, http.StatusBadRequest, "Invalid cursor", nil)
+		return
+	}
+
+	workSess, err := cfg.db.SearchWorkoutSessionsByDescription(r.Context(), database.SearchWorkoutSessionsByDescriptionParams{
 		UserID: userID,
 		Column2: sql.NullString{
 			String: query,
 			Valid:  true,
 		},
+		CursorDate: cursorDate,
+		CursorID:   cursorID,
+		Limit:      limit + 1,
 	})
 	if err != nil {
 		respondWithError(w, http.StatusInternalServerError, "Failed to search database", err)
 		return
 	}
-	response := make([]workoutSessions, 0)
-	for _, ws := range workSess {
-		response = append(response, dbSessionToResponse(ws))
-	}
-	respondWithJSON(w, http.StatusOK, response)
 
+	respondWithJSON(w, http.StatusOK, newSessionCursorPage(workSess, limit))
 }
 
 func (cfg *apiConfig) handlerSearchWOSByDateRange(w http.ResponseWriter, r *http.Request) {
@@ -288,25 +304,52 @@ func (cfg *apiConfig) handlerSearchWOSByDateRange(w http.ResponseWriter, r *http
 		respondWithError(w, http.StatusBadRequest, "start date must be before end date", nil)
 		return
 	}
-	var workSess []database.WorkoutSession
-	workSess, err = cfg.db.SearchWorkoutSessionsByDateRange(r.Context(), database.SearchWorkoutSessionsByDateRangeParams{
+	limit, _, err := parsePagination(r)
+	if err != nil {
+		respondWithError(w, http.StatusBadRequest, err.Error(), nil)
+		return
+	}
+	cursorDate, cursorID, err := parseSessionCursor(r)
+	if err != nil {
+		respondWithError(w, http.StatusBadRequest, "Invalid cursor", nil)
+		return
+	}
+	workSess, err := cfg.db.SearchWorkoutSessionsByDateRange(r.Context(), database.SearchWorkoutSessionsByDateRangeParams{
 		UserID:        userID,
 		WorkoutDate:   startDate,
 		WorkoutDate_2: endDate,
+		CursorDate:    cursorDate,
+		CursorID:      cursorID,
+		Limit:         limit + 1,
 	})
 	if err != nil {
 		respondWithError(w, http.StatusInternalServerError, "Failed to search database", err)
 		return
 	}
-	response := make([]workoutSessions, 0)
-	for _, ws := range workSess {
-		response = append(response, dbSessionToResponse(ws))
-	}
-	respondWithJSON(w, http.StatusOK, response)
 
+	respondWithJSON(w, http.StatusOK, newSessionCursorPage(workSess, limit))
 }
 
 // response helper
+func newSessionCursorPage(sessions []database.WorkoutSession, limit int64) cursorPage[workoutSessions] {
+	hasMore := int64(len(sessions)) > limit
+	if hasMore {
+		sessions = sessions[:limit]
+	}
+
+	items := make([]workoutSessions, 0, len(sessions))
+	for _, ws := range sessions {
+		items = append(items, dbSessionToResponse(ws))
+	}
+
+	page := cursorPage[workoutSessions]{Items: items, HasMore: hasMore}
+	if hasMore && len(sessions) > 0 {
+		last := sessions[len(sessions)-1]
+		cursor := encodeSessionCursor(last.WorkoutDate, last.ID)
+		page.NextCursor = &cursor
+	}
+	return page
+}
 func dbSessionToResponse(ws database.WorkoutSession) workoutSessions {
 	return workoutSessions{
 		ID:          ws.ID,

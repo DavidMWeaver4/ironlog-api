@@ -21,7 +21,9 @@ WHERE id = $1;
 
 -- name: GetAllSetsFromExercise :many
 SELECT * FROM weights_and_sets
-WHERE workout_exercises_id = $1;
+WHERE workout_exercises_id = $1
+ORDER BY set_number, id
+LIMIT sqlc.arg('limit')::bigint OFFSET sqlc.arg('offset')::bigint;
 
 -- name: GetSetVolume :one
 SELECT COALESCE(reps_actual * weight, 0)::float8
@@ -64,7 +66,8 @@ FROM weights_and_sets
 JOIN workout_exercises
 ON weights_and_sets.workout_exercises_id = workout_exercises.id
 WHERE workout_exercises.workout_session_id = $1
-ORDER BY workout_exercises.order_index, weights_and_sets.set_number;
+ORDER BY workout_exercises.order_index, weights_and_sets.set_number, weights_and_sets.id
+LIMIT sqlc.arg('limit')::bigint OFFSET sqlc.arg('offset')::bigint;
 
 -- name: GetTotalSessionVolume :one
 SELECT COALESCE(SUM(weights_and_sets.weight * weights_and_sets.reps_actual), 0)::float8

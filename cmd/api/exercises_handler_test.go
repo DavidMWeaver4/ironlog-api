@@ -108,7 +108,7 @@ func TestHandlerSearchExercises_Success(t *testing.T) {
 
 	testExercise := createTestExercise(t, x.cfg, x.user.ID)
 
-	req := testingCreateAuthenticatedJSONRequest(http.MethodGet, "/api/v1/exercises/search?muscle=chest&equipment=barbell&difficulty=beginner", nil, x.token)
+	req := testingCreateAuthenticatedJSONRequest(http.MethodGet, "/api/v1/exercises/search?muscle=chest&equipment=barbell&difficulty=beginner&limit=200", nil, x.token)
 	req.Header.Set("Authorization", "Bearer "+x.token)
 	rr := testingExecuteRequest(http.HandlerFunc(x.cfg.handlerSearchExercises), req)
 
@@ -116,14 +116,14 @@ func TestHandlerSearchExercises_Success(t *testing.T) {
 		t.Fatalf("expected status %d, got %d: %s", http.StatusOK, rr.Code, rr.Body.String())
 	}
 
-	response := testingDecodeJSONResponse[[]exercise](t, rr)
+	response := testingDecodeJSONResponse[offsetPage[exercise]](t, rr)
 
-	if len(response) == 0 {
+	if len(response.Items) == 0 {
 		t.Errorf("expected at least one exercise")
 	}
 
 	found := false
-	for _, ex := range response {
+	for _, ex := range response.Items {
 		if ex.ID == testExercise.ID {
 			found = true
 			break

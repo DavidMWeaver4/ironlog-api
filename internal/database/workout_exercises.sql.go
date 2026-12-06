@@ -110,11 +110,18 @@ func (q *Queries) GetWorkoutExerciseFromID(ctx context.Context, id uuid.UUID) (W
 const getWorkoutsInSession = `-- name: GetWorkoutsInSession :many
 SELECT id, workout_session_id, exercise_id, order_index, notes, created_at, updated_at FROM workout_exercises
 WHERE workout_session_id = $1
-ORDER BY order_index
+ORDER BY order_index, id
+LIMIT $3::bigint OFFSET $2::bigint
 `
 
-func (q *Queries) GetWorkoutsInSession(ctx context.Context, workoutSessionID uuid.UUID) ([]WorkoutExercise, error) {
-	rows, err := q.db.QueryContext(ctx, getWorkoutsInSession, workoutSessionID)
+type GetWorkoutsInSessionParams struct {
+	WorkoutSessionID uuid.UUID
+	Offset           int64
+	Limit            int64
+}
+
+func (q *Queries) GetWorkoutsInSession(ctx context.Context, arg GetWorkoutsInSessionParams) ([]WorkoutExercise, error) {
+	rows, err := q.db.QueryContext(ctx, getWorkoutsInSession, arg.WorkoutSessionID, arg.Offset, arg.Limit)
 	if err != nil {
 		return nil, err
 	}
