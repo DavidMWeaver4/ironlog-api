@@ -76,5 +76,5 @@ func newRouter(cfg *apiConfig) http.Handler {
 	mux.HandleFunc("GET /api/v1/exercises/{id}", cfg.handlerGetExerciseFromID)
 	mux.HandleFunc("PUT /api/v1/exercises/{id}", cfg.handlerUpdateExercise)
 
-	return middlewareLogger(cfg.middlewareRateLimit(middlewareBodyLimit(maxRequestBodyBytes, mux)))
+	return middlewareRequestID(cfg.middlewareLogger(middlewareRecoverer(cfg.middlewareRateLimit(middlewareBodyLimit(maxRequestBodyBytes, mux)))))
 }

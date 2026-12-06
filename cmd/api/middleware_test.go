@@ -2,11 +2,11 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
-	"log"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"testing"
 )
@@ -40,33 +40,6 @@ func TestMiddlewareMetricsInc(t *testing.T) {
 	}
 }
 
-func TestMiddlewareLogger(t *testing.T) {
-	var buf bytes.Buffer
-	oldWriter := log.Writer()
-	oldFlags := log.Flags()
-	log.SetOutput(&buf)
-	log.SetFlags(0)
-	t.Cleanup(func() {
-		log.SetOutput(oldWriter)
-		log.SetFlags(oldFlags)
-	})
-
-	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	})
-
-	rr := httptest.NewRecorder()
-	middlewareLogger(next).ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/health", nil))
-
-	if rr.Code != http.StatusOK {
-		t.Fatalf("expected status %d, got %d", http.StatusOK, rr.Code)
-	}
-
-	expected := "GET " + url.PathEscape("/health")
-	if !strings.Contains(buf.String(), expected) {
-		t.Errorf("expected log to contain %q, got %q", expected, buf.String())
-	}
-}
 func TestMiddlewareBodyLimit_AllowsBodyAtLimit(t *testing.T) {
 	var gotLen int
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -121,5 +94,134 @@ func TestRouter_RejectsOversizedBody(t *testing.T) {
 
 	if rr.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("expected status %d, got %d: %s", http.StatusRequestEntityTooLarge, rr.Code, rr.Body.String())
+	}
+}
+
+func TestMiddlewareRequestID_Generates(t *testing.T) {
+	var gotID string
+	handler := middlewareRequestID(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotID = requestIDFromContext(r.Context())
+		w.WriteHeader(http.StatusNoContent)
+	}))
+
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+
+	if gotID == "" {
+		t.Fatal("expected a generated request ID in context")
+	}
+	if rr.Header().Get("X-Request-ID") != gotID {
+		t.Errorf("expected header %q, got %q", gotID, rr.Header().Get("X-Request-ID"))
+	}
+}
+
+func TestMiddlewareRequestID_HonorsValid(t *testing.T) {
+	const incoming = "client-request-123"
+	var gotID string
+	handler := middlewareRequestID(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotID = requestIDFromContext(r.Context())
+	}))
+
+	rr := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set("X-Request-ID", incoming)
+	handler.ServeHTTP(rr, req)
+
+	if gotID != incoming {
+		t.Errorf("expected %q, got %q", incoming, gotID)
+	}
+}
+
+func TestMiddlewareRequestID_ReplacesInvalid(t *testing.T) {
+	for _, invalid := range []string{
+		strings.Repeat("a", maxRequestIDLength+1),
+		"bad\nvalue",
+		"bad\x7fvalue",
+		"bad☃value",
+	} {
+		var gotID string
+		handler := middlewareRequestID(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			gotID = requestIDFromContext(r.Context())
+		}))
+
+		rr := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Header.Set("X-Request-ID", invalid)
+		handler.ServeHTTP(rr, req)
+
+		if gotID == "" || gotID == invalid {
+			t.Errorf("expected invalid ID %q to be replaced, got %q", invalid, gotID)
+		}
+	}
+}
+
+func TestMiddlewareLogger_LogsStatusAndRequestID(t *testing.T) {
+	var buf bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	cfg := &apiConfig{}
+	handler := middlewareRequestID(cfg.middlewareLogger(http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusTeapot)
+		},
+	)))
+
+	rr := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/teapot", nil)
+	req.Header.Set("X-Request-ID", "logger-test")
+	handler.ServeHTTP(rr, req)
+
+	var entry map[string]any
+	if err := json.Unmarshal(bytes.TrimSpace(buf.Bytes()), &entry); err != nil {
+		t.Fatalf("expected one JSON log line: %v (%q)", err, buf.String())
+	}
+	if entry["request_id"] != "logger-test" {
+		t.Errorf("unexpected request_id: %v", entry["request_id"])
+	}
+	if entry["status"] != float64(http.StatusTeapot) {
+		t.Errorf("unexpected status: %v", entry["status"])
+	}
+	if entry["path"] != "/teapot" {
+		t.Errorf("unexpected path: %v", entry["path"])
+	}
+}
+
+func TestMiddlewareRecoverer_Returns500(t *testing.T) {
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	handler := middlewareRecoverer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		panic("boom")
+	}))
+
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/panic", nil))
+
+	if rr.Code != http.StatusInternalServerError {
+		t.Fatalf("expected %d, got %d", http.StatusInternalServerError, rr.Code)
+	}
+	if !strings.Contains(rr.Body.String(), "Internal server error") {
+		t.Errorf("unexpected body: %s", rr.Body.String())
+	}
+}
+
+func TestMiddlewareRecoverer_DoesNotOverwriteCommittedResponse(t *testing.T) {
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	rec := &statusRecorder{ResponseWriter: httptest.NewRecorder(), status: http.StatusOK}
+	handler := middlewareRecoverer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusAccepted)
+		panic("boom")
+	}))
+
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/panic", nil))
+
+	if rec.status != http.StatusAccepted {
+		t.Errorf("expected committed status %d to survive, got %d", http.StatusAccepted, rec.status)
 	}
 }

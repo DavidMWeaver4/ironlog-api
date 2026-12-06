@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"net/http"
 	"strings"
 
@@ -18,7 +18,7 @@ type msgResponse struct {
 
 func respondWithError(w http.ResponseWriter, code int, msg string, err error) {
 	if err != nil {
-		log.Println(err)
+		slog.Error("request failed", "status", code, "error", err)
 	}
 	respondWithJSON(w, code, map[string]string{"error": msg})
 }
@@ -36,7 +36,7 @@ func respondWithAuthError(w http.ResponseWriter, err error) {
 func respondWithJSON(w http.ResponseWriter, code int, payload any) {
 	dat, err := json.Marshal(payload)
 	if err != nil {
-		log.Printf("Error marshalling JSON: %v", err)
+		slog.Error("failed to marshal JSON response", "error", err)
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
@@ -44,7 +44,7 @@ func respondWithJSON(w http.ResponseWriter, code int, payload any) {
 	w.WriteHeader(code)
 	_, err = w.Write(dat)
 	if err != nil {
-		log.Printf("response write failed: %v", err)
+		slog.Error("response write failed", "error", err)
 	}
 }
 

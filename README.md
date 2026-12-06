@@ -1,26 +1,26 @@
 # IronLog API
 ![Status](https://github.com/DavidMWeaver4/ironlog-api/actions/workflows/ci.yml/badge.svg)
 
-Backend REST API containing 49 endpoints, PostgreSQL persistence, JWT authentication, Dockerized development, and a growing suite of unit tests.
-
-> This project is not finished and is in active development
+Backend REST API with 55 routes, PostgreSQL persistence, JWT authentication, Dockerized development, offset and cursor pagination, and structured request logging.
 
 ## Features
-- 49 REST API endpoints
-- JWT-based authentication
-- Authorization middleware
-- Unit tested handlers and authentication logic
+- 55 routes (53 under `/api/v1`, plus `/healthz` and `/readyz`)
+- JWT authentication with refresh tokens and revocation
+- Admin-only user listing via `ADMIN_USER_IDS`
+- Per-user ownership checks on workout data
+- Offset pagination and keyset (cursor) pagination
 - SQLC generated type-safe database access
-- PostgreSQL database
-- GitHub Actions CI pipeline
-- Docker based local development
-- Goose migrations
-- Workout session management
-- Exercise tracking
-- Weight and cardio logging
-- Custom exercise creation
+- PostgreSQL database with Goose migrations
+- Request IDs and structured JSON logs via `log/slog`
+- Panic recovery middleware
+- Graceful shutdown on `SIGTERM`/`SIGINT`
+- Health and readiness probes
+- Per-IP rate limiting on authentication routes
+- 1 MiB request body limit
+- Non-root Docker image
+- GitHub Actions CI with gosec, staticcheck, gofmt, tests, and `-race`
+- Workout session, exercise, weight, and cardio tracking
 - Workout statistics (volume, duration, distance)
-
 
 This application allows users to:
 - Create secure accounts using JWT authentication
@@ -39,48 +39,134 @@ Technologies:
 - JWT Authentication
 - Docker
 
+## Data Model
+
+```mermaid
+erDiagram
+    users ||--o{ workout_sessions : owns
+    users |o--o{ exercises : creates
+    workout_sessions ||--o{ workout_exercises : contains
+    exercises ||--o{ workout_exercises : "used in"
+    workout_exercises ||--o{ weights_and_sets : "weight sets"
+    workout_exercises ||--o{ cardio_and_sets : "cardio sets"
+
+    users {
+        uuid id PK
+        text email UK
+        text password_hash
+    }
+
+    exercises {
+        uuid id PK
+        uuid user_id FK
+        varchar exercise_name UK
+        text target_muscles
+        varchar equipment
+        varchar difficulty_level
+    }
+
+    workout_sessions {
+        uuid id PK
+        uuid user_id FK
+        timestamptz workout_date
+        text description
+        text notes
+    }
+
+    workout_exercises {
+        uuid id PK
+        uuid workout_session_id FK
+        uuid exercise_id FK
+        int order_index
+        text notes
+    }
+
+    weights_and_sets {
+        uuid id PK
+        uuid workout_exercises_id FK
+        numeric weight
+        boolean is_kilograms
+        int set_number
+        int reps_target
+        int reps_actual
+        int duration_seconds
+        int rest_time_seconds
+    }
+
+    cardio_and_sets {
+        uuid id PK
+        uuid workout_exercises_id FK
+        int set_number
+        numeric distance
+        boolean is_kilometers
+        int duration_seconds
+    }
+```
 
 ## Motivation
-Recently, I started focusing more on my personal fitness and wanted a simple way to plan and track my workouts. Most workout apps I tried required expensive monthly subscriptions to create your own workout sessions. I personally do not like doing deadlifts and squats, but every premade session seemed to have these and I couldn't replace them with different exercises. Almost every app on the market currently is heavily focused on AI features like AI calorie detectors and AI generated workout plans. This increased subscription costs while not adding value for the type of workout app I was looking for. So I made my own. 
+While pursuing my personal fitness goals, I found that many commercial workout applications lock custom training routines behind steep subscription paywalls and prioritize bloated features like AI calorie detectors or generic generated workout plans over basic utility. 
 
+I built IronLog to provide a clean, reliable, and privacy-focused backend engine. It gives users complete ownership over their training data, supporting flexible weight and cardio tracking routines without artificial limits or unnecessary complexity.
 
 ## Getting Started
-To run this application you need:
-- Docker (developed and tested with version 4.71.0)
 
-## Quick Start
+### Docker
 
-> Using Docker
-1. Clone the repo
-2. Copy the environment template and set a secret:
+Requires Docker with Compose v2.
+
+1. Clone the repo and create your environment file:
    ```bash
    cp .env.example .env
-   # edit .env and set JWT_SECRET to a random 32+ character value
-3. Build, migrate, and start:
-make up
-Compose waits for Postgres, runs Goose migrations, then starts the API.
-4. Verify:
-curl http://localhost:8080/healthz
-5. Shut down:
-make down
+   # then set JWT_SECRET to a random 32+ character value
+   ```
+2. Build, migrate, and start:
+   ```bash
+   make up
+   ```
+   Compose waits for Postgres, runs Goose migrations, then starts the API.
+3. Verify:
+   ```bash
+   curl http://localhost:8080/healthz
+   curl http://localhost:8080/readyz
+   ```
+4. Shut down:
+   ```bash
+   make down
+   ```
 
-> Local Dev mode
-1. Requires:
-    - Go (developed with Go version 1.25.6)
-    - Goose
-    - Copy `.env.example` to `.env` and fill in your values
-2. Start the Database:
-  ```bash
-  make up-db
-  ```
-3. Run migrations:
-  ```bash
-  make migrate-up
-  ```
+### Local development
+
+Requires Go 1.26.0, Goose, and Docker (for PostgreSQL).
+
+1. Create the environment file:
+   ```bash
+   cp .env.example .env
+   ```
+2. Start PostgreSQL:
+   ```bash
+   make up-db
+   ```
+3. Apply migrations:
+   ```bash
+   make migrate-up
+   ```
 4. Start the API:
-  ```bash
-  make run 
-  ```
+   ```bash
+   make run
+   ```
+
+## Configuration
+
+| Variable | Default | Description |
+|---|---|---|
+| `PLATFORM` | `dev` | `dev` or `docker`. `docker` requires `DB_URL` and `JWT_SECRET`. |
+| `DB_URL` | dev fallback | PostgreSQL connection string. A local fallback is used when unset in `dev`. |
+| `JWT_SECRET` | dev fallback in `dev` | At least 32 characters. Required outside `dev`. |
+| `ADMIN_USER_IDS` | empty | Comma-separated user UUIDs allowed to call the admin routes. |
+| `TRUST_PROXY` | `false` | Trust `X-Forwarded-For` / `X-Real-IP` for rate limiting. Enable only behind a trusted proxy. |
+| `TEST_DB_URL` | localhost fallback | Test database connection string. It must contain `test`; `make test` recreates it from scratch. |
+
+The checked-in development defaults exist so the project runs immediately after cloning. In a real deployment, set every value explicitly.
 
 ## Deployment Notes
 To ease testing, this project includes default local database credentials and a fallback JWT secret so the application can be run immediately after cloning.
@@ -89,8 +175,8 @@ These defaults exist only for local development and portfolio demonstration purp
 In a real deployment environment, all configuration values should be supplied through environment variables.
 
 ## Usage
-A few simple commands to start testing. 
-> Emails are unique so please change if these do not work.
+
+A few simple commands to start testing. Emails are unique, so change them if these already exist.
 
 ```bash
 # register
@@ -98,107 +184,221 @@ curl -X POST http://localhost:8080/api/v1/register \
   -H "Content-Type: application/json" \
   -d '{"email": "test@test.com", "password": "password123"}'
 
-# login
+# login (returns an access token and a refresh token)
 curl -X POST http://localhost:8080/api/v1/login \
   -H "Content-Type: application/json" \
   -d '{"email": "test@test.com", "password": "password123"}'
 
 # authenticated request
 curl -X GET http://localhost:8080/api/v1/users/me \
-  -H "Authorization: Bearer <token_from_login>"
+  -H "Authorization: Bearer <access_token>"
+
+# refresh
+curl -X POST http://localhost:8080/api/v1/refresh \
+  -H "Content-Type: application/json" \
+  -d '{"refresh_token": "<refresh_token>"}'
+
+# revoke
+curl -X POST http://localhost:8080/api/v1/revoke \
+  -H "Content-Type: application/json" \
+  -d '{"refresh_token": "<refresh_token>"}'
 ```
+
+Errors use a consistent shape:
+
+```json
+{"error": "message"}
+```
+
+All endpoints except `POST /register`, `POST /login`, `POST /refresh`, `POST /revoke`, `/healthz`, and `/readyz` require a `Bearer` token. Authentication routes are rate limited per client IP, and request bodies are capped at 1 MiB.
+
+## Pagination
+
+All list endpoints accept `limit` (default 50, maximum 200). Invalid values return `400`.
+
+Two response envelopes are used. **Offset** endpoints also accept `offset` (zero or greater):
+
+```json
+{"items": [], "limit": 50, "offset": 0}
+```
+
+Offset pagination is used by:
+- `GET /admin/users`, `GET /admin/users/emails`
+- `GET /workout_exercises/{id}/weight_sets`, `GET /workout_sessions/{id}/weight_sets`
+- `GET /workout_exercises/{id}/cardio_sets`, `GET /workout_sessions/{id}/cardio_sets`
+- `GET /exercises/search`
+- `GET /workout_sessions/{id}/exercises`
+
+**Cursor** endpoints use `cursor` instead of `offset`:
+
+```json
+{"items": [], "next_cursor": "…", "has_more": true}
+```
+
+Cursor pagination is used by:
+- `GET /workout_sessions/me`
+- `GET /workout_sessions/search/desc`
+- `GET /workout_sessions/search/date`
+
+Omit `cursor` for the first page. Pass `next_cursor` to fetch the next page; it is omitted when `has_more` is false. Cursors are opaque — do not construct or parse them. Cursor endpoints ignore `offset`.
+
+Session results are newest-first, with `id` as the tiebreaker when timestamps are equal. There is intentionally no total count, which avoids an extra `COUNT(*)` on every request.
 
 ## API Endpoints
 
 Base URL: `/api/v1`
 
+### Health
+
+These routes are outside `/api/v1`.
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| GET | `/healthz` | Liveness probe |
+| GET | `/readyz` | Readiness probe (pings PostgreSQL) |
+
 ### Auth
+
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | POST | `/register` | Register a new user |
-| POST | `/login` | Login and receive a JWT |
+| POST | `/login` | Log in and receive an access token and refresh token |
+| POST | `/refresh` | Exchange a refresh token for a new access token |
+| POST | `/revoke` | Revoke a refresh token |
 
 ### Users
+
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| GET | `/users` | List all users |
-| GET | `/users/me` | Get current user |
-| PUT | `/users/me/email` | Update email |
-| PUT | `/users/me/password` | Update password |
-| DELETE | `/users/me` | Delete account |
+| GET | `/users` | Get a user by `?userId=` (admin only) |
+| GET | `/users/me` | Get the current user |
+| PUT | `/users/me/email` | Update the current user's email |
+| PUT | `/users/me/password` | Update the current user's password |
+| DELETE | `/users/me` | Delete the current account |
+| GET | `/admin/users` | List users (admin only, offset paginated) |
+| GET | `/admin/users/emails` | List user emails (admin only, offset paginated) |
 
 ### Workout Sessions
+
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | POST | `/workout_sessions` | Create a workout session |
-| GET | `/workout_sessions/me` | Get all of the current user's sessions |
-| GET | `/workout_sessions/{id}` | Get session by ID |
-| PUT | `/workout_sessions/{id}` | Update a workout session |
-| DELETE | `/workout_sessions/{id}` | Delete a workout session |
-| GET | `/workout_sessions/last/me` | Get current user's last session |
-| GET | `/workout_sessions/last/count/{lastX}` | Get last X workout sessions |
+| GET | `/workout_sessions/me` | List the current user's sessions (cursor paginated) |
+| GET | `/workout_sessions/{id}` | Get a session by ID |
+| PUT | `/workout_sessions/{id}` | Update a session |
+| DELETE | `/workout_sessions/{id}` | Delete a session |
+| GET | `/workout_sessions/last/me` | Get the current user's most recent session |
+| GET | `/workout_sessions/last/count/{lastX}` | Get the last X sessions |
 | GET | `/workout_sessions/count/me` | Count the current user's sessions |
-| GET | `/workout_sessions/search/desc` | Search workout sessions by description |
-| GET | `/workout_sessions/search/date` | Search workout sessions by date range |
+| GET | `/workout_sessions/search/desc?query=` | Search sessions by description (cursor paginated) |
+| GET | `/workout_sessions/search/date?start=&end=` | Search sessions by RFC 3339 date range (cursor paginated) |
 
 ### Workout Exercises
+
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | POST | `/workout_exercises` | Add an exercise to a workout session |
 | GET | `/workout_exercises/{id}` | Get a workout exercise |
 | PUT | `/workout_exercises/{id}` | Update a workout exercise |
-| DELETE | `/workout_exercises/{id}` | Remove exercise from session |
-| GET | `/workout_sessions/{session_id}/exercises` | Get all exercises in a workout session |
-| GET | `/workout_sessions/{session_id}/exercises/count` | Count exercises in a workout session |
+| DELETE | `/workout_exercises/{id}` | Remove an exercise from a session |
+| GET | `/workout_sessions/{id}/exercises` | List exercises in a session (offset paginated) |
+| GET | `/workout_sessions/{id}/exercises/count` | Count exercises in a session |
 
 ### Weights & Sets
+
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | POST | `/weight_sets` | Create a weight set |
-| GET | `/workout_exercises/{id}/weight_sets` | Get all weight sets for an exercise |
+| GET | `/workout_exercises/{id}/weight_sets` | List weight sets for an exercise (offset paginated) |
 | PUT | `/weight_sets/{id}` | Update a weight set |
 | DELETE | `/weight_sets/{id}` | Delete a weight set |
 | GET | `/weight_sets/{id}/volume` | Get volume for a weight set |
 | GET | `/weight_sets/{id}/duration` | Get duration for a weight set |
-| GET | `/workout_exercises/{id}/volume` | Get total volume across all weight sets |
-| GET | `/workout_exercises/{id}/duration` | Get total duration across all weight sets |
-| GET | `/workout_sessions/{id}/weight_sets` | Get all weight sets in a workout session |
-| GET | `/workout_sessions/{id}/volume` | Get total workout session volume |
+| GET | `/workout_exercises/{id}/volume` | Get total volume across an exercise's weight sets |
+| GET | `/workout_exercises/{id}/weight_duration` | Get total duration across an exercise's weight sets |
+| GET | `/workout_sessions/{id}/weight_sets` | List weight sets in a session (offset paginated) |
+| GET | `/workout_sessions/{id}/volume` | Get total volume for a session |
 
 ### Cardio & Sets
+
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | POST | `/cardio_sets` | Create a cardio set |
-| GET | `/workout_exercises/{id}/cardio_sets` | Get all cardio sets for an exercise |
+| GET | `/workout_exercises/{id}/cardio_sets` | List cardio sets for an exercise (offset paginated) |
 | PUT | `/cardio_sets/{id}` | Update a cardio set |
 | DELETE | `/cardio_sets/{id}` | Delete a cardio set |
 | GET | `/cardio_sets/{id}/distance` | Get distance for a cardio set |
 | GET | `/cardio_sets/{id}/duration` | Get duration for a cardio set |
-| GET | `/workout_exercises/{id}/distance` | Get total distance across all cardio sets |
-| GET | `/workout_exercises/{id}/duration` | Get total duration across all cardio sets |
-| GET | `/workout_sessions/{id}/cardio_sets` | Get all cardio sets in a workout session |
-| GET | `/workout_sessions/{id}/distance` | Get total workout session distance |
-| GET | `/workout_sessions/{id}/duration` | Get total workout session duration |
+| GET | `/workout_exercises/{id}/distance` | Get total distance across an exercise's cardio sets |
+| GET | `/workout_exercises/{id}/cardio_duration` | Get total duration across an exercise's cardio sets |
+| GET | `/workout_sessions/{id}/cardio_sets` | List cardio sets in a session (offset paginated) |
+| GET | `/workout_sessions/{id}/distance` | Get total distance for a session |
+| GET | `/workout_sessions/{id}/duration` | Get total cardio duration for a session |
 
 ### Exercises
+
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | POST | `/exercises` | Create a custom exercise |
-| DELETE | `/exercises/{id}` | Delete a custom exercise |
-| GET | `/exercises/search` | Search available exercises |
-| GET | `/exercises/{id}` | Get exercise by ID |
+| DELETE | `/exercises/{id}` | Delete a custom exercise (creator only; returns 409 if in use) |
+| GET | `/exercises/search?muscle=&equipment=&difficulty=` | Search the shared exercise pool (offset paginated) |
+| GET | `/exercises/{id}` | Get an exercise by ID |
 | PUT | `/exercises/{id}` | Update a custom exercise |
 
+## Observability and Operations
 
+### Health probes
+- `GET /healthz` — liveness; returns `200` while the process is running.
+- `GET /readyz` — readiness; pings PostgreSQL and returns `503` when the database is unreachable.
+
+Both are outside `/api/v1`. The Docker image healthcheck uses `/healthz`.
+
+### Request IDs
+Every response includes an `X-Request-ID` header. A client-supplied value is preserved when it is printable ASCII and at most 128 characters; otherwise the server generates a UUID. The ID is stored in the request context and included in that request's log line.
+
+### Structured logs
+Logs are JSON written to stdout via `log/slog`. Each request produces one line:
+
+```json
+{"time":"2026-01-01T12:00:00Z","level":"INFO","msg":"request","request_id":"...","method":"GET","path":"/api/v1/workout_sessions/me","status":200,"bytes":842,"duration_ms":4,"remote_ip":"127.0.0.1"}
+```
+
+Panics are recovered, logged with a stack trace at `ERROR`, and returned as `500` when the response has not already been committed.
+
+### Graceful shutdown
+On `SIGTERM` or `SIGINT`, the server stops accepting new connections and waits up to 9 seconds for in-flight requests, then closes the database pool. Nine seconds leaves a one-second buffer under Docker's default 10-second stop grace period; if you raise one, raise the other.
+
+## Running Tests
+
+The tests run against a real PostgreSQL database, not mocks, so the database container must be running.
+
+Requirements:
+- Docker (the `ironlog-db` container)
+- Goose
+- `TEST_DB_URL` set in `.env`; the compose database uses:
+
+```bash
+TEST_DB_URL=postgres://postgres:12345@localhost:5432/ironlog_test?sslmode=disable
+```
+
+Then:
+
+```bash
+make up-db
+make test        # recreates ironlog_test, migrates it, then runs go test ./...
+make test-race   # same with the race detector
+make test-cover  # coverage report
+```
+
+`make test` drops and recreates `ironlog_test` on every run, so never point `TEST_DB_URL` at a database you care about. The test config refuses any URL that does not contain `test`.
+
+`make check-all` runs gosec, `go test`, `go test -race`, staticcheck, and gofmt. It expects `gosec` and `staticcheck` to be installed locally.
 
 ## TODO
 - [x] Initial unit test suite
-- [ ] Increase test coverage (Currently implementing)
-    - /cmd/api:  52.8% coverage
-    - /internal/auth: 56.0% coverage
+- [ ] Increase test coverage
 - [ ] CD pipeline
-- [ ] Basic frontend 
-
+- [ ] Basic frontend
 
 ## Contributing
 
@@ -215,12 +415,7 @@ cd ironlog-api
 make build
 ```
 
-### Run the test suite
-
-```bash
-make test
-```
-
+See [Running Tests](#running-tests) for the database prerequisites.
 
 ## Copyright
 

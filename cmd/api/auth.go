@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -118,7 +118,7 @@ func (cfg *apiConfig) handlerLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := cfg.db.DeleteExpiredRefreshTokens(r.Context()); err != nil {
-		log.Printf("failed to delete expired refresh tokens: %v", err)
+		slog.Warn("failed to delete expired refresh tokens", "error", err)
 	}
 
 	rawToken, err := auth.MakeRefreshToken()
