@@ -2,7 +2,6 @@ package main
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -23,11 +22,8 @@ func (cfg *apiConfig) handlerCreateWorkoutExercise(w http.ResponseWriter, r *htt
 		OrderIndex       int32     `json:"order_index"`
 		Notes            string    `json:"notes"`
 	}
-	decoder := json.NewDecoder(r.Body)
 	var params parameters
-	err = decoder.Decode(&params)
-	if err != nil {
-		respondWithError(w, http.StatusBadRequest, "Invalid request body", err)
+	if err := decodeJSON(w, r, &params); err != nil {
 		return
 	}
 	_, err = cfg.authorizeWorkoutSession(r.Context(), params.WorkoutSessionID, userID)
@@ -254,8 +250,7 @@ func (cfg *apiConfig) handlerUpdateWorkoutExercise(w http.ResponseWriter, r *htt
 	}
 
 	var params parameters
-	if err := json.NewDecoder(r.Body).Decode(&params); err != nil {
-		respondWithError(w, http.StatusBadRequest, "Invalid request body", err)
+	if err := decodeJSON(w, r, &params); err != nil {
 		return
 	}
 

@@ -2,7 +2,6 @@ package main
 
 import (
 	"database/sql"
-	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
@@ -22,11 +21,8 @@ func (cfg *apiConfig) handlerCreateWorkoutSession(w http.ResponseWriter, r *http
 		Description string    `json:"description"`
 		Notes       string    `json:"notes"`
 	}
-	decoder := json.NewDecoder(r.Body)
 	var params parameters
-	err = decoder.Decode(&params)
-	if err != nil {
-		respondWithError(w, http.StatusBadRequest, "invalid request body", err)
+	if err := decodeJSON(w, r, &params); err != nil {
 		return
 	}
 	workoutSession, err := cfg.db.CreateWorkoutSessions(r.Context(), database.CreateWorkoutSessionsParams{
@@ -109,10 +105,7 @@ func (cfg *apiConfig) handlerUpdateWorkoutSession(w http.ResponseWriter, r *http
 		Notes       string    `json:"notes"`
 	}
 	var params parameters
-
-	err = json.NewDecoder(r.Body).Decode(&params)
-	if err != nil {
-		respondWithError(w, http.StatusBadRequest, "Invalid request body", err)
+	if err := decodeJSON(w, r, &params); err != nil {
 		return
 	}
 	ID, err := uuid.Parse(r.PathValue("id"))

@@ -2,7 +2,6 @@ package main
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -20,6 +19,13 @@ const (
 	maxPasswordLength = 128
 )
 
+// dummyPasswordHash is a valid argon2id hash using the same parameters as
+// HashPassword. Login compares against it when the email does not exist so a
+// missing account takes roughly as long as a wrong password and cannot be
+// identified by response timing. It is never accepted as a credential.
+// #nosec G101 -- valid argon2id hash used only to equalize login timing, never a credential
+const dummyPasswordHash = "$argon2id$v=19$m=65536,t=1,p=10$UkrWpRKuPkH5rWhMhTTRsA$1hbQ/RhvpRUFbQenkGmmJyGLFv07h5Ol4WGJCAF39bk"
+
 type refreshRequest struct {
 	RefreshToken string `json:"refresh_token"`
 }
@@ -30,11 +36,8 @@ func (cfg *apiConfig) handlerRegister(w http.ResponseWriter, r *http.Request) {
 		Email    string `json:"email"`
 	}
 
-	decoder := json.NewDecoder(r.Body)
 	var params parameters
-	err := decoder.Decode(&params)
-	if err != nil {
-		respondWithError(w, http.StatusBadRequest, "Invalid request body", err)
+	if err := decodeJSON(w, r, &params); err != nil {
 		return
 	}
 
@@ -85,10 +88,8 @@ func (cfg *apiConfig) handlerLogin(w http.ResponseWriter, r *http.Request) {
 		Password string `json:"password"`
 	}
 
-	decoder := json.NewDecoder(r.Body)
 	var params parameters
-	if err := decoder.Decode(&params); err != nil {
-		respondWithError(w, http.StatusBadRequest, "Invalid request body", err)
+	if err := decodeJSON(w, r, &params); err != nil {
 		return
 	}
 
@@ -97,9 +98,11 @@ func (cfg *apiConfig) handlerLogin(w http.ResponseWriter, r *http.Request) {
 		respondWithError(w, http.StatusUnauthorized, "Incorrect email or password", nil)
 		return
 	}
-
 	use, err := cfg.db.GetUserFromEmail(r.Context(), email)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
+		// Burn the same work as a real password check so a missing account
+		// cannot be distinguished from a wrong password by timing.
+		_, _ = auth.CheckPasswordHash(params.Password, dummyPasswordHash)
 		respondWithError(w, http.StatusUnauthorized, "Incorrect email or password", nil)
 		return
 	}
@@ -171,8 +174,7 @@ func (cfg *apiConfig) getUserIDFromToken(w http.ResponseWriter, r *http.Request)
 }
 func (cfg *apiConfig) handlerRefresh(w http.ResponseWriter, r *http.Request) {
 	var params refreshRequest
-	if err := json.NewDecoder(r.Body).Decode(&params); err != nil {
-		respondWithError(w, http.StatusBadRequest, "Invalid request body", err)
+	if err := decodeJSON(w, r, &params); err != nil {
 		return
 	}
 	if params.RefreshToken == "" {
@@ -243,8 +245,7 @@ func (cfg *apiConfig) handlerRefresh(w http.ResponseWriter, r *http.Request) {
 }
 func (cfg *apiConfig) handlerRevoke(w http.ResponseWriter, r *http.Request) {
 	var params refreshRequest
-	if err := json.NewDecoder(r.Body).Decode(&params); err != nil {
-		respondWithError(w, http.StatusBadRequest, "Invalid request body", err)
+	if err := decodeJSON(w, r, &params); err != nil {
 		return
 	}
 	if params.RefreshToken == "" {

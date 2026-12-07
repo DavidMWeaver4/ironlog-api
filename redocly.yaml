@@ -1,0 +1,10 @@
+extends:
+  - recommended
+
+rules:
+  # The local development server address is intentional.
+  no-server-example.com: off
+  # Tags are short and self-explanatory for this surface.
+  tag-description: off
+  # /healthz and /readyz are probes, not resource endpoints.
+  operation-4xx-response: off

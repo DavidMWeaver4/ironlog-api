@@ -2,7 +2,6 @@ package main
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"net/http"
 
@@ -55,6 +54,10 @@ func (cfg *apiConfig) handlerGetMe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	user, err := cfg.db.GetUserFromID(r.Context(), userID)
+	if errors.Is(err, sql.ErrNoRows) {
+		respondWithError(w, http.StatusNotFound, "User not found", nil)
+		return
+	}
 	if err != nil {
 		respondWithError(w, http.StatusInternalServerError, "Failed to retrieve user", err)
 		return
@@ -76,8 +79,7 @@ func (cfg *apiConfig) handlerChangeEmail(w http.ResponseWriter, r *http.Request)
 		Email string `json:"email"`
 	}
 	var params parameters
-	if err := json.NewDecoder(r.Body).Decode(&params); err != nil {
-		respondWithError(w, http.StatusBadRequest, "Invalid request body", err)
+	if err := decodeJSON(w, r, &params); err != nil {
 		return
 	}
 
@@ -113,10 +115,11 @@ func (cfg *apiConfig) handlerChangePassword(w http.ResponseWriter, r *http.Reque
 		Password string `json:"password"`
 	}
 	var params parameters
-
-	err = json.NewDecoder(r.Body).Decode(&params)
-	if err != nil {
-		respondWithError(w, http.StatusBadRequest, "Invalid request body", err)
+	if err := decodeJSON(w, r, &params); err != nil {
+		return
+	}
+	if err := validatePassword(params.Password); err != nil {
+		respondWithError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 	hashed, err := auth.HashPassword(params.Password)
@@ -150,10 +153,7 @@ func (cfg *apiConfig) handlerDeleteMe(w http.ResponseWriter, r *http.Request) {
 		Password string `json:"password"`
 	}
 	var params parameters
-
-	err = json.NewDecoder(r.Body).Decode(&params)
-	if err != nil {
-		respondWithError(w, http.StatusBadRequest, "Invalid request body", err)
+	if err := decodeJSON(w, r, &params); err != nil {
 		return
 	}
 	user, err := cfg.db.GetUserFromID(r.Context(), userID)

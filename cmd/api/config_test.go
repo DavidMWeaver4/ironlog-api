@@ -1,6 +1,7 @@
 package main
 
 import (
+	"log/slog"
 	"testing"
 
 	"github.com/google/uuid"
@@ -89,6 +90,40 @@ func TestResolveTrustProxy(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got, err := resolveTrustProxy(tt.raw)
+			if tt.wantErr {
+				if err == nil {
+					t.Fatal("expected error")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if got != tt.want {
+				t.Errorf("expected %v, got %v", tt.want, got)
+			}
+		})
+	}
+}
+func TestResolveLogLevel(t *testing.T) {
+	tests := []struct {
+		name    string
+		raw     string
+		want    slog.Level
+		wantErr bool
+	}{
+		{name: "default", raw: "", want: slog.LevelInfo},
+		{name: "debug", raw: "debug", want: slog.LevelDebug},
+		{name: "info mixed case", raw: "INFO", want: slog.LevelInfo},
+		{name: "warn", raw: "warn", want: slog.LevelWarn},
+		{name: "warning alias", raw: " warning ", want: slog.LevelWarn},
+		{name: "error", raw: "error", want: slog.LevelError},
+		{name: "invalid", raw: "verbose", wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := resolveLogLevel(tt.raw)
 			if tt.wantErr {
 				if err == nil {
 					t.Fatal("expected error")

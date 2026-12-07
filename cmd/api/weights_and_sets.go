@@ -2,7 +2,6 @@ package main
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"net/http"
 
@@ -26,18 +25,15 @@ func (cfg *apiConfig) handlerCreateWeightAndSet(w http.ResponseWriter, r *http.R
 	type parameters struct {
 		WorkoutExercisesID uuid.UUID `json:"workout_exercises_id"`
 		Weight             float64   `json:"weight"`
-		IsKilogram         bool      `json:"is_kilogram"`
+		IsKilograms        bool      `json:"is_kilograms"`
 		SetNumber          int32     `json:"set_number"`
 		RepsTarget         int32     `json:"reps_target"`
 		RepsActual         int32     `json:"reps_actual"`
 		DurationSeconds    int32     `json:"duration_seconds"`
 		RestTimeSeconds    int32     `json:"rest_time_seconds"`
 	}
-	decoder := json.NewDecoder(r.Body)
 	var params parameters
-	err = decoder.Decode(&params)
-	if err != nil {
-		respondWithError(w, http.StatusBadRequest, "Invalid request body", err)
+	if err := decodeJSON(w, r, &params); err != nil {
 		return
 	}
 	_, err = cfg.authorizeWorkoutExercise(r.Context(), params.WorkoutExercisesID, userID)
@@ -54,7 +50,7 @@ func (cfg *apiConfig) handlerCreateWeightAndSet(w http.ResponseWriter, r *http.R
 		ID:                 uuid.New(),
 		WorkoutExercisesID: params.WorkoutExercisesID,
 		Weight:             params.Weight,
-		IsKilograms:        params.IsKilogram,
+		IsKilograms:        params.IsKilograms,
 		SetNumber:          params.SetNumber,
 		RepsTarget:         params.RepsTarget,
 		RepsActual:         params.RepsActual,
@@ -145,18 +141,15 @@ func (cfg *apiConfig) handlerUpdateWeightAndSet(w http.ResponseWriter, r *http.R
 	}
 	type parameters struct {
 		Weight          float64 `json:"weight"`
-		IsKilograms     bool    `json:"is_kilogram"`
+		IsKilograms     bool    `json:"is_kilograms"`
 		SetNumber       int32   `json:"set_number"`
 		RepsTarget      int32   `json:"reps_target"`
 		RepsActual      int32   `json:"reps_actual"`
 		DurationSeconds int32   `json:"duration_seconds"`
 		RestTimeSeconds int32   `json:"rest_time_seconds"`
 	}
-	decoder := json.NewDecoder(r.Body)
 	var params parameters
-	err = decoder.Decode(&params)
-	if err != nil {
-		respondWithError(w, http.StatusBadRequest, "Invalid request body", err)
+	if err := decodeJSON(w, r, &params); err != nil {
 		return
 	}
 	setID, err := uuid.Parse(r.PathValue("id"))

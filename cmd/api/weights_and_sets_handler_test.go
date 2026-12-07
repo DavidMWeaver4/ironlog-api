@@ -14,7 +14,7 @@ func TestHandlerCreateWeightAndSets_Success(t *testing.T) {
 	type requestBody struct {
 		WorkoutExercisesID uuid.UUID `json:"workout_exercises_id"`
 		Weight             float64   `json:"weight"`
-		IsKilogram         bool      `json:"is_kilogram"`
+		IsKilograms        bool      `json:"is_kilograms"`
 		SetNumber          int32     `json:"set_number"`
 		RepsTarget         int32     `json:"reps_target"`
 		RepsActual         int32     `json:"reps_actual"`
@@ -24,7 +24,7 @@ func TestHandlerCreateWeightAndSets_Success(t *testing.T) {
 	body := requestBody{
 		WorkoutExercisesID: x.workoutExercise.ID,
 		Weight:             7.5,
-		IsKilogram:         true,
+		IsKilograms:        true,
 		SetNumber:          3,
 		RepsTarget:         12,
 		RepsActual:         11,
@@ -211,7 +211,7 @@ func TestHandlerUpdateWeightAndSet_Success(t *testing.T) {
 
 	type requestBody struct {
 		Weight          float64 `json:"weight"`
-		IsKilograms     bool    `json:"is_kilogram"`
+		IsKilograms     bool    `json:"is_kilograms"`
 		SetNumber       int32   `json:"set_number"`
 		RepsTarget      int32   `json:"reps_target"`
 		RepsActual      int32   `json:"reps_actual"`

@@ -46,7 +46,7 @@ type weightAndSets struct {
 	ID                 uuid.UUID `json:"id"`
 	WorkoutExercisesID uuid.UUID `json:"workout_exercises_id"`
 	Weight             float64   `json:"weight"`
-	IsKilograms        bool      `json:"is_kilogram"`
+	IsKilograms        bool      `json:"is_kilograms"`
 	SetNumber          int32     `json:"set_number"`
 	RepsTarget         int32     `json:"reps_target"`
 	RepsActual         int32     `json:"reps_actual"`
@@ -71,7 +71,7 @@ type exercise struct {
 	ID              uuid.UUID  `json:"id"`
 	UserID          *uuid.UUID `json:"user_id,omitempty"`
 	ExerciseName    string     `json:"exercise_name"`
-	TargetMuscles   []string   `json:"target_miscles"`
+	TargetMuscles   []string   `json:"target_muscles"`
 	Equipment       *string    `json:"equipment,omitempty"`
 	DifficultyLevel *string    `json:"difficulty_level,omitempty"`
 	Description     *string    `json:"description,omitempty"`

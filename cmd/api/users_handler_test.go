@@ -570,3 +570,26 @@ func TestHandlerAdminUserEmails_Pagination(t *testing.T) {
 		t.Fatalf("expected 1 email, got %d", len(emails.Items))
 	}
 }
+func TestHandlerGetMe_UserNotFound(t *testing.T) {
+	x := newUserHandlerFixture(t)
+	token := testingCreateJWT(t, x.cfg, uuid.New())
+
+	req := testingCreateAuthenticatedJSONRequest(http.MethodGet, "/api/v1/users/me", nil, token)
+	rr := testingExecuteRequest(http.HandlerFunc(x.cfg.handlerGetMe), req)
+
+	if rr.Code != http.StatusNotFound {
+		t.Fatalf("expected status %d, got %d: %s", http.StatusNotFound, rr.Code, rr.Body.String())
+	}
+}
+
+func TestHandlerChangePassword_TooShort(t *testing.T) {
+	x := newUserHandlerFixture(t)
+
+	body := testingMarshalJSON(t, map[string]string{"password": "short"})
+	req := testingCreateAuthenticatedJSONRequest(http.MethodPut, "/api/v1/users/me/password", body, x.token)
+	rr := testingExecuteRequest(http.HandlerFunc(x.cfg.handlerChangePassword), req)
+
+	if rr.Code != http.StatusBadRequest {
+		t.Fatalf("expected status %d, got %d: %s", http.StatusBadRequest, rr.Code, rr.Body.String())
+	}
+}

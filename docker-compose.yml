@@ -1,14 +1,13 @@
-# In the real world this file would be in a .gitignore to keep the password private.
 services:
   db:
     image: postgres:17
     container_name: ironlog-db
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-12345}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: ${POSTGRES_DB:-ironlog}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - mydata:/var/lib/postgresql/data
     healthcheck:
@@ -16,6 +15,14 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
+    restart: unless-stopped
+    mem_limit: 512m
+    cpus: 2.0
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   migrate:
     build:
@@ -27,7 +34,7 @@ services:
       - "-dir"
       - "/app/migrations"
       - "postgres"
-      - "postgres://postgres:${POSTGRES_PASSWORD:-12345}@db:5432/${POSTGRES_DB:-ironlog}?sslmode=disable"
+      - "postgres://postgres:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-ironlog}?sslmode=disable"
       - "up"
     depends_on:
       db:
@@ -35,6 +42,8 @@ services:
     healthcheck:
       disable: true
     restart: "no"
+    security_opt:
+      - no-new-privileges:true
 
   api:
     build:
@@ -42,19 +51,37 @@ services:
       dockerfile: Dockerfile
     container_name: ironlog-api
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     environment:
       PLATFORM: docker
-      DB_URL: postgres://postgres:${POSTGRES_PASSWORD:-12345}@db:5432/${POSTGRES_DB:-ironlog}?sslmode=disable
+      DB_URL: postgres://postgres:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-ironlog}?sslmode=disable
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
       ADMIN_USER_IDS: ${ADMIN_USER_IDS:-}
       TRUST_PROXY: ${TRUST_PROXY:-false}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
     depends_on:
       db:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
     restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    mem_limit: 256m
+    cpus: 1.0
+    stop_grace_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
 volumes:
   mydata:

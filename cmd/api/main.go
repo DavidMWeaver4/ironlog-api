@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"log"
 	"log/slog"
 	"net/http"
 	"os"
@@ -35,11 +34,17 @@ func fatal(msg string, args ...any) {
 }
 
 func main() {
-	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
-		Level: slog.LevelInfo,
-	})))
-	err := godotenv.Load()
+	dotenvErr := godotenv.Load()
+
+	logLevel, err := resolveLogLevel(os.Getenv("LOG_LEVEL"))
 	if err != nil {
+		fatal("invalid LOG_LEVEL", "error", err)
+	}
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
+		Level: logLevel,
+	})))
+
+	if dotenvErr != nil {
 		slog.Warn("no .env file found; using environment and defaults")
 	}
 	//If you don't want to use defaults, please make a .env like the .env.example file
@@ -56,7 +61,7 @@ func main() {
 	dbUrl := os.Getenv("DB_URL")
 	if dbUrl == "" {
 		if envPlatform == "docker" {
-			log.Fatal("DB_URL must be set when PLATFORM=docker")
+			fatal("DB_URL must be set when PLATFORM=docker")
 		}
 		// Intentionally hardcoded so local development works after cloning.
 		// #nosec G101 -- development fallback

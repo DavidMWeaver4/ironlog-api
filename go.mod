@@ -1,6 +1,6 @@
 module github.com/DavidMWeaver4/ironlog-api
 
-go 1.26.0
+go 1.26.11
 
 require (
 	github.com/alexedwards/argon2id v1.0.0
@@ -9,6 +9,7 @@ require (
 	github.com/joho/godotenv v1.5.1
 	github.com/lib/pq v1.12.3
 	golang.org/x/time v0.16.0
+	gopkg.in/yaml.v3 v3.0.1
 )
 
 require (

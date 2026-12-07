@@ -1,8 +1,15 @@
 .git
 .github
 .env
-coverage.out
-ironlog-api
+.env.*
+.DS_Store
 *.md
+*.out
+*.test
 Makefile
 docker-compose.yml
+docs
+ironlog-api
+mise.toml
+redocly.yaml
+sqlc.yaml

@@ -2,7 +2,6 @@ package main
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"time"
@@ -31,11 +30,8 @@ func (cfg *apiConfig) handlerCreateCardioSet(w http.ResponseWriter, r *http.Requ
 		IsKilometers       bool      `json:"is_kilometers"`
 		DurationSeconds    int32     `json:"duration_seconds,omitempty"`
 	}
-	decoder := json.NewDecoder(r.Body)
 	var params parameters
-	err = decoder.Decode(&params)
-	if err != nil {
-		respondWithError(w, http.StatusBadRequest, "invalid request body", err)
+	if err := decodeJSON(w, r, &params); err != nil {
 		return
 	}
 	_, err = cfg.authorizeWorkoutExercise(r.Context(), params.WorkoutExercisesID, userID)
@@ -144,11 +140,9 @@ func (cfg *apiConfig) handlerUpdateCardioSet(w http.ResponseWriter, r *http.Requ
 		IsKilometers    bool    `json:"is_kilometers"`
 		DurationSeconds int32   `json:"duration_seconds,omitempty"`
 	}
-	decoder := json.NewDecoder(r.Body)
+
 	var params parameters
-	err = decoder.Decode(&params)
-	if err != nil {
-		respondWithError(w, http.StatusBadRequest, "invalid request body", err)
+	if err := decodeJSON(w, r, &params); err != nil {
 		return
 	}
 	setID, err := uuid.Parse(r.PathValue("id"))

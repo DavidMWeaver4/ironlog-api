@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"log/slog"
 	"strconv"
 	"strings"
 
@@ -54,4 +55,19 @@ func resolveTrustProxy(raw string) (bool, error) {
 		return false, fmt.Errorf("invalid TRUST_PROXY %q: %w", raw, err)
 	}
 	return trust, nil
+}
+
+func resolveLogLevel(raw string) (slog.Level, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", "info":
+		return slog.LevelInfo, nil
+	case "debug":
+		return slog.LevelDebug, nil
+	case "warn", "warning":
+		return slog.LevelWarn, nil
+	case "error":
+		return slog.LevelError, nil
+	default:
+		return slog.LevelInfo, fmt.Errorf("invalid LOG_LEVEL %q: want debug, info, warn, or error", raw)
+	}
 }

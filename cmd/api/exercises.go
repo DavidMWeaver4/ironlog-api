@@ -2,8 +2,8 @@ package main
 
 import (
 	"database/sql"
-	"encoding/json"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/DavidMWeaver4/ironlog-api/internal/database"
@@ -22,14 +22,12 @@ func (cfg *apiConfig) handlerCreateExercises(w http.ResponseWriter, r *http.Requ
 		DifficultyLevel string   `json:"difficulty_level,omitempty"`
 		Description     string   `json:"description,omitempty"`
 	}
-	decoder := json.NewDecoder(r.Body)
 	var params parameters
-	err = decoder.Decode(&params)
-	if err != nil {
-		respondWithError(w, http.StatusBadRequest, "invalid request body", err)
+	if err := decodeJSON(w, r, &params); err != nil {
 		return
 	}
-	if params.ExerciseName == "" {
+	exerciseName := strings.TrimSpace(params.ExerciseName)
+	if exerciseName == "" {
 		respondWithError(w, http.StatusBadRequest, "exercise name is required", nil)
 		return
 	}
@@ -39,7 +37,7 @@ func (cfg *apiConfig) handlerCreateExercises(w http.ResponseWriter, r *http.Requ
 			UUID:  userID,
 			Valid: true,
 		},
-		ExerciseName:  params.ExerciseName,
+		ExerciseName:  exerciseName,
 		TargetMuscles: params.TargetMuscles,
 		Equipment: sql.NullString{
 			String: params.Equipment,
@@ -178,15 +176,17 @@ func (cfg *apiConfig) handlerUpdateExercise(w http.ResponseWriter, r *http.Reque
 		respondWithAuthError(w, err)
 		return
 	}
-	decoder := json.NewDecoder(r.Body)
 	var params parameters
-	err = decoder.Decode(&params)
-	if err != nil {
-		respondWithError(w, http.StatusBadRequest, "invalid request body", err)
+	if err := decodeJSON(w, r, &params); err != nil {
+		return
+	}
+	exerciseName := strings.TrimSpace(params.ExerciseName)
+	if exerciseName == "" {
+		respondWithError(w, http.StatusBadRequest, "exercise name is required", nil)
 		return
 	}
 	updatedExercise, err := cfg.db.UpdateExercise(r.Context(), database.UpdateExerciseParams{
-		ExerciseName:  params.ExerciseName,
+		ExerciseName:  exerciseName,
 		TargetMuscles: params.TargetMuscles,
 		Equipment: sql.NullString{
 			String: params.Equipment,

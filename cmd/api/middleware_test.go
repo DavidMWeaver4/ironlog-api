@@ -225,3 +225,38 @@ func TestMiddlewareRecoverer_DoesNotOverwriteCommittedResponse(t *testing.T) {
 		t.Errorf("expected committed status %d to survive, got %d", http.StatusAccepted, rec.status)
 	}
 }
+func TestMiddlewareSecurityHeaders(t *testing.T) {
+	handler := middlewareSecurityHeaders(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+
+	want := map[string]string{
+		"X-Content-Type-Options":    "nosniff",
+		"X-Frame-Options":           "DENY",
+		"Referrer-Policy":           "no-referrer",
+		"Content-Security-Policy":   "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+		"Cache-Control":             "no-store",
+		"Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+	}
+	for header, value := range want {
+		if got := rr.Header().Get(header); got != value {
+			t.Errorf("%s: expected %q, got %q", header, value, got)
+		}
+	}
+}
+
+func TestRouter_SetsSecurityHeadersOnError(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/users/me", nil)
+	rr := httptest.NewRecorder()
+	newRouter(&apiConfig{}).ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401, got %d", rr.Code)
+	}
+	if got := rr.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+		t.Errorf("expected security headers on error response, got %q", got)
+	}
+}

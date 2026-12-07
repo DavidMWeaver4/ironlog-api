@@ -117,7 +117,8 @@ Requires Docker with Compose v2.
 1. Clone the repo and create your environment file:
    ```bash
    cp .env.example .env
-   # then set JWT_SECRET to a random 32+ character value
+   # then set JWT_SECRET to a random 32+ character 
+   # POSTGRES_PASSWORD has a local-only default; change it if you like
    ```
 2. Build, migrate, and start:
    ```bash
@@ -164,19 +165,62 @@ Requires Go 1.26.0, Goose, and Docker (for PostgreSQL).
 | `JWT_SECRET` | dev fallback in `dev` | At least 32 characters. Required outside `dev`. |
 | `ADMIN_USER_IDS` | empty | Comma-separated user UUIDs allowed to call the admin routes. |
 | `TRUST_PROXY` | `false` | Trust `X-Forwarded-For` / `X-Real-IP` for rate limiting. Enable only behind a trusted proxy. |
+| `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, or `error`. Invalid values fail startup. |
 | `TEST_DB_URL` | localhost fallback | Test database connection string. It must contain `test`; `make test` recreates it from scratch. |
 
-The checked-in development defaults exist so the project runs immediately after cloning. In a real deployment, set every value explicitly.
-
 ## Deployment Notes
-To ease testing, this project includes default local database credentials and a fallback JWT secret so the application can be run immediately after cloning.
 
-These defaults exist only for local development and portfolio demonstration purposes.
-In a real deployment environment, all configuration values should be supplied through environment variables.
+The checked-in database credentials and JWT fallback exist so the project runs
+immediately after cloning. They are development conveniences, not a deployment
+configuration.
 
-## Usage
+### Configuration
+- Set `PLATFORM=docker` so the development fallbacks are disabled.
+- Set `DB_URL`, `JWT_SECRET`, and `POSTGRES_PASSWORD` explicitly. Generate the
+  JWT secret with `openssl rand -base64 32`.
+- Set `ADMIN_USER_IDS` to the UUIDs that should reach the admin routes. Leaving
+  it empty disables admin access, including `GET /api/v1/users`.
+- Set `TRUST_PROXY=true` only behind a proxy you control. Rate limiting keys on
+  client IP, and an untrusted `X-Forwarded-For` lets callers choose their own
+  bucket.
+- Set `LOG_LEVEL` to `info` or `warn`.
 
-A few simple commands to start testing. Emails are unique, so change them if these already exist.
+### Transport
+- Terminate TLS at a reverse proxy or load balancer. The service speaks plain
+  HTTP; it sets `Strict-Transport-Security`, which browsers honor only over
+  HTTPS.
+- Compose binds `127.0.0.1` for the API and database. Publish the API only
+  through your proxy and never expose PostgreSQL.
+- CORS is intentionally not enabled. A browser client needs an explicit
+  allowlist, not `*`.
+
+### Data
+- Use a least-privilege database role instead of the `postgres` superuser.
+- Require TLS to the database (`sslmode=verify-full`) and manage the CA.
+- Run migrations as a separate deploy step, the way the compose `migrate`
+  service does, rather than on application startup.
+- Back up the database and test restores. Deleting a user cascades to all of
+  their workout data.
+
+### Runtime
+- The image runs as the non-root `app` user. The compose API service is
+  read-only, drops all capabilities, and enables `no-new-privileges`; preserve
+  those settings in any other orchestrator.
+- Keep the image `HEALTHCHECK` and `/readyz` wired to your orchestrator.
+- Keep `stop_grace_period` longer than the 9-second shutdown timeout so
+  in-flight requests drain.
+- Restart policies, memory/CPU limits, and `json-file` log rotation are declared
+  in `docker-compose.yml`; reproduce equivalent limits elsewhere.
+
+### Known limitations
+- Rate limiting is in-memory and per process. Multiple replicas each allow their
+  own 10 requests/minute per IP; move to a shared store before scaling out.
+- Metrics are not exposed. Logs are JSON on stdout; scrape those until a metrics
+  endpoint is added.
+- No OpenAPI UI is bundled. The contract is `docs/openapi.yaml`, and
+  `TestOpenAPIRouteParity` fails CI if it drifts from `routes.go`.
+- The service does not terminate TLS, serve CORS, or validate fields beyond what
+  the handlers enforce.
 
 ```bash
 # register
@@ -367,6 +411,17 @@ Panics are recovered, logged with a stack trace at `ERROR`, and returned as `500
 
 ### Graceful shutdown
 On `SIGTERM` or `SIGINT`, the server stops accepting new connections and waits up to 9 seconds for in-flight requests, then closes the database pool. Nine seconds leaves a one-second buffer under Docker's default 10-second stop grace period; if you raise one, raise the other.
+
+### Log level
+`LOG_LEVEL` accepts `debug`, `info`, `warn`, or `error` (case-insensitive,
+default `info`). An invalid value fails startup instead of silently defaulting.
+
+### Security headers
+Every response sets `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
+`Referrer-Policy: no-referrer`, a JSON-only `Content-Security-Policy`,
+`Cache-Control: no-store`, and `Strict-Transport-Security`. The headers are
+applied before routing, so they are present on success, error, rate-limited, and
+panic-recovered responses.
 
 ## Running Tests
 

@@ -1,0 +1,2162 @@
+openapi: 3.1.0
+info:
+  title: IronLog API
+  version: "0.1.0"
+  license:
+    name: All rights reserved
+    url: https://github.com/DavidMWeaver4/ironlog-api#copyright
+  description: |
+    REST API for tracking workout sessions, exercises, weight sets, and cardio sets.
+
+    ## Authentication
+    Most endpoints require a bearer JWT. Obtain one from `POST /api/v1/login`
+    and send it as `Authorization: Bearer <token>`. Refresh tokens are rotated
+    by `POST /api/v1/refresh` and can be revoked with `POST /api/v1/revoke`.
+
+    Public endpoints are `POST /api/v1/register`, `POST /api/v1/login`,
+    `POST /api/v1/refresh`, `POST /api/v1/revoke`, `GET /healthz`, and `GET /readyz`.
+
+    ## Conventions
+    - Request bodies must use `Content-Type: application/json`.
+    - Request bodies are limited to 1 MiB.
+    - Register, login, and refresh are rate limited per client IP (10/min, burst 5).
+    - Errors use `{"error": "..."}`.
+    - Every response includes an `X-Request-ID` header.
+    - Offset endpoints accept `limit` (default 50, max 200) and `offset`.
+    - Cursor endpoints accept `limit` and an opaque `cursor`; responses include
+      `next_cursor` and `has_more`.
+servers:
+  - url: http://localhost:8080
+    description: Local development
+tags:
+  - name: Health
+  - name: Auth
+  - name: Users
+  - name: Workout Sessions
+  - name: Workout Exercises
+  - name: Weights & Sets
+  - name: Cardio & Sets
+  - name: Exercises
+security:
+  - bearerAuth: []
+paths:
+  /healthz:
+    get:
+      tags: [Health]
+      summary: Liveness probe
+      operationId: getHealth
+      security: []
+      responses:
+        "200":
+          description: Process is running
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+
+  /readyz:
+    get:
+      tags: [Health]
+      summary: Readiness probe
+      description: Pings PostgreSQL. Returns 503 when the database is unreachable.
+      operationId: getReady
+      security: []
+      responses:
+        "200":
+          description: Database reachable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+        "503":
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /api/v1/register:
+    post:
+      tags: [Auth]
+      summary: Register a user
+      operationId: register
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        "201":
+          description: User created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "413":
+          $ref: '#/components/responses/PayloadTooLarge'
+        "429":
+          $ref: '#/components/responses/TooManyRequests'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/login:
+    post:
+      tags: [Auth]
+      summary: Log in
+      description: Returns an access token and a refresh token.
+      operationId: login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        "200":
+          description: Authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "413":
+          $ref: '#/components/responses/PayloadTooLarge'
+        "429":
+          $ref: '#/components/responses/TooManyRequests'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/refresh:
+    post:
+      tags: [Auth]
+      summary: Rotate a refresh token
+      description: Revokes the supplied refresh token and returns a new access token and refresh token.
+      operationId: refreshToken
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+      responses:
+        "200":
+          description: Tokens rotated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "413":
+          $ref: '#/components/responses/PayloadTooLarge'
+        "429":
+          $ref: '#/components/responses/TooManyRequests'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/revoke:
+    post:
+      tags: [Auth]
+      summary: Revoke a refresh token
+      operationId: revokeToken
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+      responses:
+        "200":
+          description: Token revoked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "413":
+          $ref: '#/components/responses/PayloadTooLarge'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/users:
+    get:
+      tags: [Users]
+      summary: Get a user by ID (admin only)
+      description: |
+        Admin-only. Without `userId`, returns the authenticated user.
+        The returned email is masked by this endpoint.
+      operationId: getUser
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+      responses:
+        "200":
+          description: The user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/users/me:
+    get:
+      tags: [Users]
+      summary: Get the current user
+      operationId: getCurrentUser
+      responses:
+        "200":
+          description: The current user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+    delete:
+      tags: [Users]
+      summary: Delete the current account
+      description: Requires the account password. Cascades to all owned workout data.
+      operationId: deleteCurrentUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeleteAccountRequest'
+      responses:
+        "200":
+          description: Account deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "413":
+          $ref: '#/components/responses/PayloadTooLarge'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/users/me/email:
+    put:
+      tags: [Users]
+      summary: Update the current user's email
+      operationId: updateCurrentUserEmail
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangeEmailRequest'
+      responses:
+        "200":
+          description: Email updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "413":
+          $ref: '#/components/responses/PayloadTooLarge'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/users/me/password:
+    put:
+      tags: [Users]
+      summary: Update the current user's password
+      description: Requires 8-128 characters. Revokes all refresh tokens on success.
+      operationId: updateCurrentUserPassword
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangePasswordRequest'
+      responses:
+        "200":
+          description: Password updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "413":
+          $ref: '#/components/responses/PayloadTooLarge'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/admin/users:
+    get:
+      tags: [Users]
+      summary: List users (admin only)
+      operationId: listAdminUsers
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        "200":
+          description: A page of users
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserOffsetPage'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/admin/users/emails:
+    get:
+      tags: [Users]
+      summary: List user emails (admin only)
+      operationId: listAdminUserEmails
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        "200":
+          description: A page of emails
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmailOffsetPage'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/workout_sessions:
+    post:
+      tags: [Workout Sessions]
+      summary: Create a workout session
+      operationId: createWorkoutSession
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkoutSessionRequest'
+      responses:
+        "201":
+          description: Session created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkoutSession'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "413":
+          $ref: '#/components/responses/PayloadTooLarge'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/workout_sessions/me:
+    get:
+      tags: [Workout Sessions]
+      summary: List the current user's sessions
+      description: Cursor-paginated, newest first.
+      operationId: listMyWorkoutSessions
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        "200":
+          description: A page of sessions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkoutSessionCursorPage'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/workout_sessions/{id}:
+    get:
+      tags: [Workout Sessions]
+      summary: Get a session
+      operationId: getWorkoutSession
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        "200":
+          description: The session
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkoutSession'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+    put:
+      tags: [Workout Sessions]
+      summary: Replace a session
+      description: Full replacement. Omitted fields are stored as empty.
+      operationId: updateWorkoutSession
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkoutSessionRequest'
+      responses:
+        "200":
+          description: Session updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "413":
+          $ref: '#/components/responses/PayloadTooLarge'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+    delete:
+      tags: [Workout Sessions]
+      summary: Delete a session
+      description: Cascades to the session's exercises and sets.
+      operationId: deleteWorkoutSession
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        "200":
+          description: Session deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/workout_sessions/last/me:
+    get:
+      tags: [Workout Sessions]
+      summary: Get the most recent session
+      operationId: getMyLastWorkoutSession
+      responses:
+        "200":
+          description: The most recent session
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkoutSession'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/workout_sessions/last/count/{lastX}:
+    get:
+      tags: [Workout Sessions]
+      summary: Get the N most recent sessions
+      description: Returns a bare array, not a paginated envelope.
+      operationId: getMyLastNWorkoutSessions
+      parameters:
+        - $ref: '#/components/parameters/LastX'
+      responses:
+        "200":
+          description: The N most recent sessions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/WorkoutSession'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/workout_sessions/count/me:
+    get:
+      tags: [Workout Sessions]
+      summary: Count the current user's sessions
+      operationId: countMyWorkoutSessions
+      responses:
+        "200":
+          description: Session count
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Count'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/workout_sessions/search/desc:
+    get:
+      tags: [Workout Sessions]
+      summary: Search sessions by description
+      operationId: searchWorkoutSessionsByDescription
+      parameters:
+        - name: query
+          in: query
+          required: true
+          description: Case-insensitive description match.
+          schema:
+            type: string
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        "200":
+          description: A page of matching sessions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkoutSessionCursorPage'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/workout_sessions/search/date:
+    get:
+      tags: [Workout Sessions]
+      summary: Search sessions by date range
+      operationId: searchWorkoutSessionsByDate
+      parameters:
+        - name: start
+          in: query
+          required: true
+          description: Inclusive start of the range.
+          schema:
+            type: string
+            format: date-time
+        - name: end
+          in: query
+          required: true
+          description: Inclusive end of the range.
+          schema:
+            type: string
+            format: date-time
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        "200":
+          description: A page of matching sessions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkoutSessionCursorPage'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/workout_exercises:
+    post:
+      tags: [Workout Exercises]
+      summary: Add an exercise to a session
+      operationId: createWorkoutExercise
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateWorkoutExerciseRequest'
+      responses:
+        "201":
+          description: Workout exercise created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkoutExercise'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "413":
+          $ref: '#/components/responses/PayloadTooLarge'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/workout_exercises/{id}:
+    get:
+      tags: [Workout Exercises]
+      summary: Get a workout exercise
+      operationId: getWorkoutExercise
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        "200":
+          description: The workout exercise
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkoutExercise'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+    put:
+      tags: [Workout Exercises]
+      summary: Partially update a workout exercise
+      description: At least one field must be provided.
+      operationId: updateWorkoutExercise
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateWorkoutExerciseRequest'
+      responses:
+        "200":
+          description: Workout exercise updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkoutExercise'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "413":
+          $ref: '#/components/responses/PayloadTooLarge'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+    delete:
+      tags: [Workout Exercises]
+      summary: Delete a workout exercise
+      operationId: deleteWorkoutExercise
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        "200":
+          description: Workout exercise deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/workout_sessions/{id}/exercises:
+    get:
+      tags: [Workout Exercises]
+      summary: List a session's exercises
+      operationId: listSessionExercises
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        "200":
+          description: A page of workout exercises
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkoutExerciseOffsetPage'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/workout_sessions/{id}/exercises/count:
+    get:
+      tags: [Workout Exercises]
+      summary: Count a session's exercises
+      operationId: countSessionExercises
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        "200":
+          description: Exercise count
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Count'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/weight_sets:
+    post:
+      tags: [Weights & Sets]
+      summary: Create a weight set
+      operationId: createWeightSet
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateWeightSetRequest'
+      responses:
+        "201":
+          description: Weight set created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WeightSet'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "413":
+          $ref: '#/components/responses/PayloadTooLarge'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/weight_sets/{id}:
+    put:
+      tags: [Weights & Sets]
+      summary: Replace a weight set
+      description: Full replacement. The owning workout exercise cannot be changed.
+      operationId: updateWeightSet
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateWeightSetRequest'
+      responses:
+        "200":
+          description: Weight set updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WeightSet'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "413":
+          $ref: '#/components/responses/PayloadTooLarge'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+    delete:
+      tags: [Weights & Sets]
+      summary: Delete a weight set
+      operationId: deleteWeightSet
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        "200":
+          description: Weight set deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/weight_sets/{id}/volume:
+    get:
+      tags: [Weights & Sets]
+      summary: Get a weight set's volume
+      operationId: getWeightSetVolume
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        "200":
+          description: Set volume
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Volume'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/weight_sets/{id}/duration:
+    get:
+      tags: [Weights & Sets]
+      summary: Get a weight set's total duration
+      operationId: getWeightSetDuration
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        "200":
+          description: Total seconds
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Duration'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/workout_exercises/{id}/weight_sets:
+    get:
+      tags: [Weights & Sets]
+      summary: List a workout exercise's weight sets
+      operationId: listExerciseWeightSets
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        "200":
+          description: A page of weight sets
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WeightSetOffsetPage'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/workout_exercises/{id}/volume:
+    get:
+      tags: [Weights & Sets]
+      summary: Get a workout exercise's total volume
+      operationId: getExerciseVolume
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        "200":
+          description: Total volume
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Volume'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/workout_exercises/{id}/weight_duration:
+    get:
+      tags: [Weights & Sets]
+      summary: Get a workout exercise's weight-set duration
+      operationId: getExerciseWeightDuration
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        "200":
+          description: Total seconds
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Duration'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/workout_sessions/{id}/weight_sets:
+    get:
+      tags: [Weights & Sets]
+      summary: List a session's weight sets
+      operationId: listSessionWeightSets
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        "200":
+          description: A page of weight sets
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WeightSetOffsetPage'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/workout_sessions/{id}/volume:
+    get:
+      tags: [Weights & Sets]
+      summary: Get a session's total volume
+      operationId: getSessionVolume
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        "200":
+          description: Total volume
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Volume'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/cardio_sets:
+    post:
+      tags: [Cardio & Sets]
+      summary: Create a cardio set
+      operationId: createCardioSet
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateCardioSetRequest'
+      responses:
+        "201":
+          description: Cardio set created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CardioSet'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "413":
+          $ref: '#/components/responses/PayloadTooLarge'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/cardio_sets/{id}:
+    put:
+      tags: [Cardio & Sets]
+      summary: Replace a cardio set
+      description: Full replacement. The owning workout exercise cannot be changed.
+      operationId: updateCardioSet
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateCardioSetRequest'
+      responses:
+        "200":
+          description: Cardio set updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CardioSet'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "413":
+          $ref: '#/components/responses/PayloadTooLarge'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+    delete:
+      tags: [Cardio & Sets]
+      summary: Delete a cardio set
+      operationId: deleteCardioSet
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        "200":
+          description: Cardio set deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/cardio_sets/{id}/distance:
+    get:
+      tags: [Cardio & Sets]
+      summary: Get a cardio set's distance
+      operationId: getCardioSetDistance
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        "200":
+          description: Set distance
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Distance'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/cardio_sets/{id}/duration:
+    get:
+      tags: [Cardio & Sets]
+      summary: Get a cardio set's duration
+      operationId: getCardioSetDuration
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        "200":
+          description: Total seconds
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Duration'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/workout_exercises/{id}/cardio_sets:
+    get:
+      tags: [Cardio & Sets]
+      summary: List a workout exercise's cardio sets
+      operationId: listExerciseCardioSets
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        "200":
+          description: A page of cardio sets
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CardioSetOffsetPage'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/workout_exercises/{id}/distance:
+    get:
+      tags: [Cardio & Sets]
+      summary: Get a workout exercise's total distance
+      operationId: getExerciseDistance
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        "200":
+          description: Total distance
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Distance'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/workout_exercises/{id}/cardio_duration:
+    get:
+      tags: [Cardio & Sets]
+      summary: Get a workout exercise's cardio duration
+      operationId: getExerciseCardioDuration
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        "200":
+          description: Total seconds
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Duration'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/workout_sessions/{id}/cardio_sets:
+    get:
+      tags: [Cardio & Sets]
+      summary: List a session's cardio sets
+      operationId: listSessionCardioSets
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        "200":
+          description: A page of cardio sets
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CardioSetOffsetPage'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/workout_sessions/{id}/distance:
+    get:
+      tags: [Cardio & Sets]
+      summary: Get a session's total distance
+      operationId: getSessionDistance
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        "200":
+          description: Total distance
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Distance'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/workout_sessions/{id}/duration:
+    get:
+      tags: [Cardio & Sets]
+      summary: Get a session's cardio duration
+      operationId: getSessionCardioDuration
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        "200":
+          description: Total seconds
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Duration'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/exercises:
+    post:
+      tags: [Exercises]
+      summary: Create an exercise
+      description: Creates an exercise owned by the current user in the global exercise pool.
+      operationId: createExercise
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExerciseRequest'
+      responses:
+        "201":
+          description: Exercise created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Exercise'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "413":
+          $ref: '#/components/responses/PayloadTooLarge'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/exercises/search:
+    get:
+      tags: [Exercises]
+      summary: Search the exercise pool
+      description: All filters are optional and combined.
+      operationId: searchExercises
+      parameters:
+        - name: muscle
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: equipment
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: difficulty
+          in: query
+          required: false
+          schema:
+            type: string
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        "200":
+          description: A page of exercises
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExerciseOffsetPage'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/exercises/{id}:
+    get:
+      tags: [Exercises]
+      summary: Get an exercise
+      operationId: getExercise
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        "200":
+          description: The exercise
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Exercise'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+    put:
+      tags: [Exercises]
+      summary: Replace an exercise
+      description: Only the creator of a user-owned exercise may update it. Global exercises are read-only.
+      operationId: updateExercise
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExerciseRequest'
+      responses:
+        "200":
+          description: Exercise updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Exercise'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "413":
+          $ref: '#/components/responses/PayloadTooLarge'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+    delete:
+      tags: [Exercises]
+      summary: Delete an exercise
+      description: |
+        Only the creator may delete a user-owned exercise. Returns 409 when the
+        exercise is referenced by any workout exercise.
+      operationId: deleteExercise
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        "200":
+          description: Exercise deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    Limit:
+      name: limit
+      in: query
+      description: Page size.
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 50
+    Offset:
+      name: offset
+      in: query
+      description: Number of items to skip.
+      required: false
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    UserId:
+      name: userId
+      in: query
+      description: User UUID. Defaults to the authenticated user.
+      required: false
+      schema:
+        type: string
+        format: uuid
+    Id:
+      name: id
+      in: path
+      required: true
+      description: Resource UUID.
+      schema:
+        type: string
+        format: uuid
+    LastX:
+      name: lastX
+      in: path
+      required: true
+      description: Number of sessions to return. Must be greater than zero.
+      schema:
+        type: integer
+        minimum: 1
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      description: Opaque cursor from a previous response's `next_cursor`.
+      schema:
+        type: string
+
+  responses:
+    BadRequest:
+      description: Invalid request body, path, or query parameter.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Missing or invalid access token.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: The authenticated user is not allowed to access this resource.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Resource not found.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Conflict:
+      description: The request conflicts with the current state.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    PayloadTooLarge:
+      description: Request body exceeds 1 MiB.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    TooManyRequests:
+      description: Rate limit exceeded.
+      headers:
+        Retry-After:
+          description: Seconds to wait before retrying.
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    InternalServerError:
+      description: Unexpected server error.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    ServiceUnavailable:
+      description: A required dependency is unavailable.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+    Message:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+    User:
+      type: object
+      required: [id, email, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        token:
+          type: string
+          description: Access token. Present on login and refresh responses.
+        refresh_token:
+          type: string
+          description: Refresh token. Present on login and refresh responses.
+    UserResponse:
+      type: object
+      required: [user_id, email, created_at, updated_at]
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    RegisterRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          minLength: 8
+          maxLength: 128
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+    RefreshRequest:
+      type: object
+      required: [refresh_token]
+      properties:
+        refresh_token:
+          type: string
+    ChangeEmailRequest:
+      type: object
+      required: [email]
+      properties:
+        email:
+          type: string
+          format: email
+    ChangePasswordRequest:
+      type: object
+      required: [password]
+      properties:
+        password:
+          type: string
+          minLength: 8
+          maxLength: 128
+    DeleteAccountRequest:
+      type: object
+      required: [password]
+      properties:
+        password:
+          type: string
+    UserOffsetPage:
+      type: object
+      required: [items, limit, offset]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/UserResponse'
+        limit:
+          type: integer
+          format: int64
+        offset:
+          type: integer
+          format: int64
+    EmailOffsetPage:
+      type: object
+      required: [items, limit, offset]
+      properties:
+        items:
+          type: array
+          items:
+            type: string
+            format: email
+        limit:
+          type: integer
+          format: int64
+        offset:
+          type: integer
+          format: int64
+    WorkoutSession:
+      type: object
+      required: [id, user_id, workout_date, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        workout_date:
+          type: string
+          format: date-time
+        description:
+          type: string
+        notes:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    WorkoutSessionRequest:
+      type: object
+      required: [workout_date]
+      properties:
+        workout_date:
+          type: string
+          format: date-time
+        description:
+          type: string
+        notes:
+          type: string
+    WorkoutSessionCursorPage:
+      type: object
+      required: [items, has_more]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkoutSession'
+        next_cursor:
+          type: string
+          description: Present only when `has_more` is true.
+        has_more:
+          type: boolean
+    WorkoutExercise:
+      type: object
+      required: [id, workout_session_id, exercise_id, order_index, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        workout_session_id:
+          type: string
+          format: uuid
+        exercise_id:
+          type: string
+          format: uuid
+        order_index:
+          type: integer
+          format: int32
+          minimum: 0
+        notes:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    CreateWorkoutExerciseRequest:
+      type: object
+      required: [exercise_name, workout_session_id]
+      properties:
+        exercise_name:
+          type: string
+          description: Name of an existing exercise in the shared exercise pool.
+        workout_session_id:
+          type: string
+          format: uuid
+        order_index:
+          type: integer
+          format: int32
+          minimum: 0
+          default: 0
+        notes:
+          type: string
+    UpdateWorkoutExerciseRequest:
+      type: object
+      description: At least one property must be present.
+      properties:
+        exercise_name:
+          type: string
+        order_index:
+          type: integer
+          format: int32
+          minimum: 0
+        notes:
+          type: string
+    WorkoutExerciseOffsetPage:
+      type: object
+      required: [items, limit, offset]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkoutExercise'
+        limit:
+          type: integer
+          format: int64
+        offset:
+          type: integer
+          format: int64
+    Count:
+      type: object
+      required: [count]
+      properties:
+        count:
+          type: integer
+          format: int64
+    WeightSet:
+      type: object
+      required: [id, workout_exercises_id, weight, is_kilograms, set_number, reps_target, reps_actual, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        workout_exercises_id:
+          type: string
+          format: uuid
+        weight:
+          type: number
+          minimum: 0
+        is_kilograms:
+          type: boolean
+        set_number:
+          type: integer
+          format: int32
+          minimum: 1
+        reps_target:
+          type: integer
+          format: int32
+          minimum: 0
+        reps_actual:
+          type: integer
+          format: int32
+          minimum: 0
+        duration_seconds:
+          type: integer
+          format: int32
+          minimum: 0
+        rest_time_seconds:
+          type: integer
+          format: int32
+          minimum: 0
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    CreateWeightSetRequest:
+      type: object
+      required: [workout_exercises_id, set_number]
+      properties:
+        workout_exercises_id:
+          type: string
+          format: uuid
+        weight:
+          type: number
+          minimum: 0
+          default: 0
+        is_kilograms:
+          type: boolean
+          default: false
+        set_number:
+          type: integer
+          format: int32
+          minimum: 1
+        reps_target:
+          type: integer
+          format: int32
+          minimum: 0
+          default: 0
+        reps_actual:
+          type: integer
+          format: int32
+          minimum: 0
+          default: 0
+        duration_seconds:
+          type: integer
+          format: int32
+          minimum: 0
+          default: 0
+        rest_time_seconds:
+          type: integer
+          format: int32
+          minimum: 0
+          default: 0
+    UpdateWeightSetRequest:
+      type: object
+      required: [set_number]
+      properties:
+        weight:
+          type: number
+          minimum: 0
+          default: 0
+        is_kilograms:
+          type: boolean
+          default: false
+        set_number:
+          type: integer
+          format: int32
+          minimum: 1
+        reps_target:
+          type: integer
+          format: int32
+          minimum: 0
+          default: 0
+        reps_actual:
+          type: integer
+          format: int32
+          minimum: 0
+          default: 0
+        duration_seconds:
+          type: integer
+          format: int32
+          minimum: 0
+          default: 0
+        rest_time_seconds:
+          type: integer
+          format: int32
+          minimum: 0
+          default: 0
+    WeightSetOffsetPage:
+      type: object
+      required: [items, limit, offset]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/WeightSet'
+        limit:
+          type: integer
+          format: int64
+        offset:
+          type: integer
+          format: int64
+    CardioSet:
+      type: object
+      required: [id, workout_exercises_id, set_number, is_kilometers, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        workout_exercises_id:
+          type: string
+          format: uuid
+        set_number:
+          type: integer
+          format: int32
+          minimum: 1
+        distance:
+          type: number
+          minimum: 0
+        is_kilometers:
+          type: boolean
+        duration_seconds:
+          type: integer
+          format: int32
+          minimum: 0
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    CreateCardioSetRequest:
+      type: object
+      required: [workout_exercises_id, set_number]
+      properties:
+        workout_exercises_id:
+          type: string
+          format: uuid
+        set_number:
+          type: integer
+          format: int32
+          minimum: 1
+        distance:
+          type: number
+          minimum: 0
+          default: 0
+        is_kilometers:
+          type: boolean
+          default: false
+        duration_seconds:
+          type: integer
+          format: int32
+          minimum: 0
+          default: 0
+    UpdateCardioSetRequest:
+      type: object
+      required: [set_number]
+      properties:
+        set_number:
+          type: integer
+          format: int32
+          minimum: 1
+        distance:
+          type: number
+          minimum: 0
+          default: 0
+        is_kilometers:
+          type: boolean
+          default: false
+        duration_seconds:
+          type: integer
+          format: int32
+          minimum: 0
+          default: 0
+    CardioSetOffsetPage:
+      type: object
+      required: [items, limit, offset]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CardioSet'
+        limit:
+          type: integer
+          format: int64
+        offset:
+          type: integer
+          format: int64
+    Volume:
+      type: object
+      required: [volume]
+      properties:
+        volume:
+          type: number
+    Distance:
+      type: object
+      required: [distance]
+      properties:
+        distance:
+          type: number
+    Duration:
+      type: object
+      required: [total_seconds]
+      properties:
+        total_seconds:
+          type: integer
+          format: int64
+    Exercise:
+      type: object
+      required: [id, exercise_name, target_muscles, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+          description: Owner. Absent for built-in global exercises.
+        exercise_name:
+          type: string
+        target_muscles:
+          type: array
+          items:
+            type: string
+        equipment:
+          type: string
+        difficulty_level:
+          type: string
+        description:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    ExerciseRequest:
+      type: object
+      required: [exercise_name]
+      properties:
+        exercise_name:
+          type: string
+        target_muscles:
+          type: array
+          items:
+            type: string
+        equipment:
+          type: string
+        difficulty_level:
+          type: string
+        description:
+          type: string
+    ExerciseOffsetPage:
+      type: object
+      required: [items, limit, offset]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Exercise'
+        limit:
+          type: integer
+          format: int64
+        offset:
+          type: integer
+          format: int64

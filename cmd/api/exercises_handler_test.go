@@ -183,6 +183,19 @@ func TestHandlerUpdateExercise_Success(t *testing.T) {
 		t.Errorf("database difficulty level does not match entry data")
 	}
 }
+func TestHandlerUpdateExercise_EmptyName(t *testing.T) {
+	x := testingExerciseHandlerSetup(t)
+	testExercise := createTestExercise(t, x.cfg, x.user.ID)
+
+	body := testingMarshalJSON(t, map[string]string{"exercise_name": "   "})
+	req := testingCreateAuthenticatedJSONRequest(http.MethodPut, "/api/v1/exercises/"+testExercise.ID.String(), body, x.token)
+	req.SetPathValue("id", testExercise.ID.String())
+	rr := testingExecuteRequest(http.HandlerFunc(x.cfg.handlerUpdateExercise), req)
+
+	if rr.Code != http.StatusBadRequest {
+		t.Fatalf("expected status %d, got %d: %s", http.StatusBadRequest, rr.Code, rr.Body.String())
+	}
+}
 
 type ExerciseHandlerFixture struct {
 	ctx   context.Context
