@@ -1,12 +1,12 @@
 # syntax=docker/dockerfile:1
 
-FROM golang:1.26.11 AS tools
+FROM golang:1.27.4 AS tools
 WORKDIR /src
 RUN --mount=type=cache,target=/go/pkg/mod \
     mkdir -p /out \
     && GOBIN=/out go install github.com/pressly/goose/v3/cmd/goose@v3.27.0
 
-FROM golang:1.26.11 AS builder
+FROM golang:1.27.4 AS builder
 WORKDIR /src
 
 COPY go.mod go.sum ./
