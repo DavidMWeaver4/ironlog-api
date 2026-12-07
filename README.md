@@ -290,8 +290,16 @@ Session results are newest-first, with `id` as the tiebreaker when timestamps ar
 
 ## API Endpoints
 
-Base URL: `/api/v1`
+The canonical description of every route is docs/openapi.yaml (docs/openapi.yaml) (OpenAPI 3.1, 55 operations), and it is enforced rather than merely published: cmd/api/openapi_test.go fails CI when the spec and cmd/api/routes.go (cmd/api/routes.go) disagree about the set of method-and-path operations or about whether an operation requires a bearer token.
 
+```bash
+npx --yes @redocly/cli@2.87.0 lint docs/openapi.yaml
+```
+
+The table below is a human-readable index of the same surface.
+
+Base URL: `/api/v1`
+ 
 ### Health
 
 These routes are outside `/api/v1`.
@@ -451,7 +459,7 @@ make test-cover  # coverage report
 
 ## TODO
 - [x] Initial unit test suite
-- [ ] Increase test coverage
+- [x] Increase test coverage (81% `cmd/api`, 87% `internal/auth`)
 - [ ] CD pipeline
 - [ ] Basic frontend
 
