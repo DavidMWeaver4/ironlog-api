@@ -11,35 +11,6 @@ import (
 	"testing"
 )
 
-func TestMiddlewareMetricsInc(t *testing.T) {
-	cfg := &apiConfig{}
-	called := false
-
-	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		called = true
-		w.WriteHeader(http.StatusNoContent)
-	})
-
-	handler := cfg.middlewareMetricsInc(next)
-	rr := httptest.NewRecorder()
-	handler.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/app/test", nil))
-
-	if !called {
-		t.Fatal("expected next handler to be called")
-	}
-	if rr.Code != http.StatusNoContent {
-		t.Fatalf("expected status %d, got %d", http.StatusNoContent, rr.Code)
-	}
-	if got := cfg.fileserverHits.Load(); got != 1 {
-		t.Errorf("expected hit count 1, got %d", got)
-	}
-
-	handler.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/app/test", nil))
-	if got := cfg.fileserverHits.Load(); got != 2 {
-		t.Errorf("expected hit count 2, got %d", got)
-	}
-}
-
 func TestMiddlewareBodyLimit_AllowsBodyAtLimit(t *testing.T) {
 	var gotLen int
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
