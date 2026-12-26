@@ -137,7 +137,7 @@ Requires Docker with Compose v2.
 
 ### Local development
 
-Requires Go 1.26.0, Goose, and Docker (for PostgreSQL).
+Requires Go 1.26.12, Goose, and Docker (for PostgreSQL).
 
 1. Create the environment file:
    ```bash
@@ -217,8 +217,10 @@ configuration.
   own 10 requests/minute per IP; move to a shared store before scaling out.
 - Metrics are not exposed. Logs are JSON on stdout; scrape those until a metrics
   endpoint is added.
-- No OpenAPI UI is bundled. The contract is `docs/openapi.yaml`, and
-  `TestOpenAPIRouteParity` fails CI if it drifts from `routes.go`.
+- There is no hosted API instance or interactive sandbox. The contract is
+  `docs/openapi.yaml`, rendered as a static reference at
+  https://davidmweaver4.github.io/ironlog-api/, and `TestOpenAPIRouteParity`
+  fails CI if it drifts from `routes.go`.
 - The service does not terminate TLS, serve CORS, or validate fields beyond what
   the handlers enforce.
 
@@ -461,11 +463,6 @@ make test-cover  # coverage report
 
 `make check-all` runs gosec, `go test`, `go test -race`, staticcheck, and gofmt. It expects `gosec` and `staticcheck` to be installed locally.
 
-## TODO
-- [x] Initial unit test suite
-- [x] Increase test coverage (81% `cmd/api`, 87% `internal/auth`)
-- [ ] CD pipeline
-- [ ] Basic frontend
 
 ## Contributing
 
